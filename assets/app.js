@@ -1,0 +1,253 @@
+/* FFT app shell — hash SPA: #/ home, #/tool/<id> tool pages. */
+(function () {
+  "use strict";
+  const CFG = window.FFT_CONFIG, A = window.FFT_API, H = window.FFT_HELP, TOOLS = window.FFT_TOOLS;
+  const { esc, fmt, pct } = H;
+  const view = document.getElementById("view");
+  let refreshTimer = null;
+
+  document.title = CFG.name + " — Crypto Order Flow Terminal";
+  document.getElementById("brand-name").textContent = CFG.name;
+  document.getElementById("logo-mark").textContent = CFG.shortName;
+  document.getElementById("foot-brand").textContent = CFG.name;
+  document.getElementById("foot-brand2").textContent = CFG.name;
+  document.getElementById("foot-domain").textContent = CFG.domain;
+  document.getElementById("year").textContent = new Date().getFullYear();
+  document.getElementById("foot-tools").innerHTML = TOOLS.map(t => `<a href="#/tool/${t.id}">${esc(t.name)}</a>`).join(" · ");
+  document.getElementById("modal-text").textContent =
+    `Open an account with ${CFG.partnerName} using referral code ${CFG.referralCode}, then enter your exchange UID here. We never ask for your password, API keys or funds — only the UID.`;
+
+  const unlocked = () => localStorage.getItem("fft_unlocked") === "1";
+  const modal = document.getElementById("unlock-modal");
+  const openModal = () => modal.classList.add("show");
+  const closeModal = () => modal.classList.remove("show");
+  document.getElementById("modal-close").onclick = closeModal;
+  modal.addEventListener("click", e => { if (e.target === modal) closeModal(); });
+  document.getElementById("demo-unlock").onclick = () => { localStorage.setItem("fft_unlocked", "1"); closeModal(); route(); };
+  document.getElementById("uid-submit").onclick = () => {
+    const uid = document.getElementById("uid-input").value.trim();
+    const msg = document.getElementById("modal-msg");
+    if (!/^[A-Za-z0-9-]{4,}$/.test(uid)) { msg.textContent = "Please enter a valid UID (at least 4 characters)."; return; }
+    localStorage.setItem("fft_unlocked", "1"); localStorage.setItem("fft_uid", uid);
+    msg.textContent = "UID saved. Note: real referral verification is a phase-2 backend feature — this demo unlocks locally.";
+    setTimeout(() => { closeModal(); route(); }, 700);
+  };
+  document.getElementById("nav-cta").onclick = () => { location.hash = "#/tool/sector-screener"; };
+
+  const toolCard = t => `<div class="card">
+    <div><span class="pill ${t.free ? "free" : "gated"}">${t.free ? "Free · no signup" : "Free account"}</span></div>
+    <h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p>
+    <div class="tags">${t.tags.map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>
+    <a class="open" href="#/tool/${t.id}">Open ${esc(t.name)} →</a></div>`;
+
+  function home() {
+    view.innerHTML = `
+    <div class="wrap hero">
+      <span class="pill free">17 tools · 3 without signup</span>
+      <h1 style="margin-top:16px">Price shows the move.<br><span class="hl">Order flow shows the hands behind it.</span></h1>
+      <p class="sub">${esc(CFG.name)} is a browser terminal for footprint charts, volume profiles and market-wide screeners. Start with the sector screener, confluence dashboard and position size calculator — no account needed. The remaining tools unlock free with a partner-exchange account.</p>
+      <a class="btn" href="#/tool/sector-screener">Enter the terminal</a>
+      <a class="btn ghost" href="#tools" style="margin-left:10px">Browse all tools</a>
+      <div class="stats">
+        <div class="stat"><b>17</b><span>Trading tools</span></div>
+        <div class="stat"><b>7</b><span>Exchanges in the roadmap*</span></div>
+        <div class="stat"><b>1,000+</b><span>Coins in the full map*</span></div>
+        <div class="stat"><b>$0</b><span>Price — no card, no trial</span></div>
+      </div>
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <b>BTCUSDT · live order-book depth</b><span class="muted small" id="hero-meta">loading…</span></div>
+        <canvas class="chart" id="hero-depth" style="margin-top:12px"></canvas>
+        <p class="small muted" style="margin-top:8px">Each bar is a price level; its height is the size resting there. Public exchange data, refreshed automatically. This is a picture of the book, not a forecast. <span id="hero-demo"></span></p>
+      </div>
+    </div>
+
+    <section id="tools"><div class="wrap">
+      <h2>Every tool a crypto trader actually opens</h2>
+      <p class="lead">Screeners to find the move, order flow to see who is behind it, and levels to know where it should stop. Three tools open without an account.</p>
+      <div class="grid">${TOOLS.map(toolCard).join("")}</div>
+    </div></section>
+
+    <section id="partner"><div class="wrap"><div class="panel">
+      <span class="pill gated">Official exchange partner</span>
+      <h2 style="margin-top:12px">${esc(CFG.shortName)} × ${esc(CFG.partnerName)}</h2>
+      <p class="lead">Open your ${esc(CFG.partnerName)} account through our link with code <b>${esc(CFG.referralCode)}</b>, enter your UID when you sign up, and all 17 tools are yours, free.</p>
+      <div class="steps">
+        <div class="card step"><div class="num">1</div><h3>Join the partner exchange</h3><p>Use our referral link and code ${esc(CFG.referralCode)}.</p></div>
+        <div class="card step"><div class="num">2</div><h3>Copy your UID</h3><p>Find it in your exchange profile.</p></div>
+        <div class="card step"><div class="num">3</div><h3>Unlock the terminal</h3><p>Enter the UID here and every tool opens.</p></div>
+      </div>
+      <p style="margin:18px 0"><button class="btn" id="partner-unlock">Unlock with UID</button></p>
+      <p class="small muted">${esc(CFG.shortName)} never asks for your exchange password, API keys or funds. Only your UID. Partner details are placeholders until the referral program is finalized.</p>
+    </div></div></section>
+
+    <section><div class="wrap">
+      <span class="pill">Order flow</span>
+      <h2 style="margin-top:12px">See where size is resting, not where a line guesses it is</h2>
+      <p class="lead">The Order Flow tool puts the depth ladder, cumulative delta, bar stats and whale-sized prints on one screen, so you read the auction instead of guessing it.</p>
+      <div class="grid">
+        ${[["Session volume profiles","Daily, weekly and monthly profiles with naked POCs."],["Bar stats","Volume, delta and delta % under every candle."],["CVD & divergence","Cumulative delta tracked against price."],["Depth ladder","Resting bids and asks level by level."],["Footprint rows","Bid × ask traded at every price."],["Liquidation context","Where leveraged positions are forced out (phase 2 stream)."]].map(x => `<div class="card"><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join("")}
+      </div>
+    </div></section>
+
+    <section id="how"><div class="wrap">
+      <h2>Four questions, asked in order</h2>
+      <p class="lead">A setup earns attention only when it survives every step. Each step has its own tools, all reading the same live data.</p>
+      <div class="steps">
+        <div class="card step"><div class="num">01</div><h3>Screen</h3><p>Sector, RSI, futures and trend screeners cut hundreds of pairs down to the few actually moving.</p></div>
+        <div class="card step"><div class="num">02</div><h3>Read the flow</h3><p>Order flow shows whether real size is behind the move: CVD, bar stats, walls and whale prints.</p></div>
+        <div class="card step"><div class="num">03</div><h3>Locate the level</h3><p>Volume profile, TPO, VWAPs and Fibonacci stack into graded zones where price should react.</p></div>
+        <div class="card step"><div class="num">04</div><h3>Size the risk</h3><p>Turn the zone into entry, stop and targets, then size it so one loss stays one planned loss.</p></div>
+      </div>
+    </div></section>
+
+    <section><div class="wrap"><div class="cols">
+      <div class="panel"><span class="pill">Volume profile & TPO</span>
+        <h2 style="margin-top:12px;font-size:26px">Support and resistance, drawn by traded volume</h2>
+        <p class="muted">Volume profile shows where the market actually did business: the point of control, the 70% value area and the thin zones price moves through fast. The TPO chart adds time — initial balance and day type — in plain language.</p>
+        <p style="margin-top:14px"><a class="btn ghost small" href="#/tool/volume-profile">Explore Volume Profile</a> <a class="btn ghost small" href="#/tool/tpo">Explore TPO</a></p></div>
+      <div class="panel"><span class="pill">Screeners</span>
+        <h2 style="margin-top:12px;font-size:26px">Scan the whole market in one table</h2>
+        <p class="muted">The RSI Screener checks liquid perpetuals for overbought and oversold conditions. The Futures Screener adds funding and open interest. The Sector Screener shows which narrative money is rotating into.</p>
+        <p style="margin-top:14px"><a class="btn ghost small" href="#/tool/sector-screener">Open Sector Screener</a> <a class="btn ghost small" href="#/tool/futures-screener">Open Futures Screener</a></p></div>
+    </div></div></section>
+
+    <section><div class="wrap">
+      <span class="pill">Methodology</span>
+      <h2 style="margin-top:12px">Numbers checked against raw exchange data</h2>
+      <p class="lead">An indicator that is slightly off is worse than none. Our approach: standard published formulas, closed-candle reads where repainting would mislead, EMAs seeded the conventional way, and every approximation labeled inside its tool guide. Where phase 1 simplifies — a single-venue book instead of an aggregated one, a live footprint window instead of deep history — the tool says so plainly instead of dressing it up.</p>
+      <div class="grid">
+        ${[["Public data only","Every tool reads public exchange endpoints. No keys, no custody, no order placement."],["No repainting tricks","Momentum reads use the latest available candle and say so; scores do not rewrite history."],["Labeled approximations","Simplified calculations are disclosed in each guide, with the phase-2 upgrade path."]].map(x => `<div class="card"><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join("")}
+      </div>
+    </div></section>
+
+    <section><div class="wrap">
+      <h2>Stop trading with eight tabs open</h2>
+      <div class="cols">
+        <div class="panel"><h3>The usual setup</h3><ul style="margin:12px 0 0 18px;color:var(--muted)">
+          <li>A screener in one tab, an order book in another, charts in a third</li>
+          <li>Checking RSI, VWAP and volume by hand before every entry</li>
+          <li>Indicators that quietly disagree with the exchange's own candles</li>
+          <li>Paying for order-flow and volume-profile tools separately</li></ul></div>
+        <div class="panel"><h3>With ${esc(CFG.name)}</h3><ul style="margin:12px 0 0 18px;color:var(--muted)">
+          <li><b>One login</b> for 17 tools that share the same live data</li>
+          <li><b>One score</b> per symbol from the Confluence Dashboard</li>
+          <li><b>Honest maths</b>, with approximations labeled</li>
+          <li><b>Free</b>: no card, no trial, no install</li></ul></div>
+      </div>
+    </div></section>
+
+    <section id="guides"><div class="wrap">
+      <h2>Learn to read the market</h2>
+      <p class="lead">Every tool ships with a plain-English guide and FAQ — what it shows, how to read it, and where its limits are. Start with the free tools:</p>
+      <div class="grid">${TOOLS.filter(t => t.free).map(toolCard).join("")}</div>
+    </div></section>
+
+    <section id="faq"><div class="wrap faq">
+      <h2>Questions traders ask first</h2><div style="height:14px"></div>
+      ${[
+        [`What is ${CFG.name}?`, "A browser-based crypto trading terminal with 17 tools: order flow, footprint charts, volume profile, TPO, anchored VWAPs, Fibonacci levels, confluence zones, screeners, a coin report, a confluence dashboard, structured trade ideas and a position size calculator. Nothing to install."],
+        ["Is it free?", `Yes. The Sector Screener, Confluence Dashboard and Position Size Calculator open with no signup. The other 14 tools need a free account via our partner-exchange referral (code ${CFG.referralCode}) and your UID. No paid plan, no card.`],
+        ["Do the tools place trades or need API keys?", "No. Every tool reads public market data only. Nothing places orders and you never enter exchange API keys."],
+        ["Where does the data come from?", "Public exchange APIs (Binance first, with an automatic OKX fallback where Binance is region-blocked; more venues in the aggregated phase-2 backend). If data is unreachable from your browser, tools show clearly-labeled demo data instead of breaking."],
+        ["Is this financial advice or a signal service?", "No. It is educational analytics and decision support. Scores, levels and trade ideas are not recommendations to buy or sell. Crypto and leveraged trading carry a high risk of loss."]
+      ].map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}
+      <p class="small muted">* Roadmap figures: aggregated multi-exchange depth and the full coin map arrive with the phase-2 backend.</p>
+    </div></section>`;
+    document.getElementById("partner-unlock").onclick = openModal;
+    heroDepth();
+    refreshTimer = setInterval(heroDepth, 15000);
+  }
+
+  async function heroDepth() {
+    const cv = document.getElementById("hero-depth");
+    if (!cv) return;
+    try {
+      const [d, t] = await Promise.all([A.depth(CFG.defaultSymbol, 50), A.ticker24(CFG.defaultSymbol)]);
+      const meta = document.getElementById("hero-meta");
+      if (meta) meta.textContent = `Last ${fmt(+t.lastPrice)} · 24H ${pct(+t.priceChangePercent)} · spread ${fmt(d.asks[0][0] - d.bids[0][0], 2)}`;
+      const demo = document.getElementById("hero-demo");
+      if (demo) demo.textContent = A.isDemo() ? "Showing demo data — live feed unreachable from this browser." : "";
+      const rows = [...d.bids.slice(0, 25).reverse().map(x => ({ p: x[0], q: x[1], side: "bid" })),
+                    ...d.asks.slice(0, 25).map(x => ({ p: x[0], q: x[1], side: "ask" }))];
+      const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 900, h = 320;
+      cv.width = w * dpr; cv.height = h * dpr;
+      const ctx = cv.getContext("2d"); ctx.scale(dpr, dpr);
+      const maxQ = Math.max(...rows.map(r => r.q)), bw = (w - 20) / rows.length;
+      rows.forEach((r, i) => { const bh = Math.max(3, (h - 50) * r.q / maxQ);
+        ctx.fillStyle = r.side === "bid" ? "rgba(34,197,94,.75)" : "rgba(239,68,68,.75)";
+        ctx.fillRect(10 + i * bw + 1, h - 30 - bh, bw - 2, bh); });
+      ctx.fillStyle = "#8fa3bb"; ctx.font = "11px sans-serif";
+      ctx.fillText("Bids " + fmt(d.bids[24][0], 0), 10, h - 10);
+      ctx.fillText("Asks " + fmt(d.asks[24][0], 0), w - 110, h - 10);
+    } catch (e) { /* depth() already falls back to demo */ }
+  }
+
+  function toolPage(tool) {
+    const symbolOpts = CFG.symbols.map(s => `<option ${s === CFG.defaultSymbol ? "selected" : ""}>${s}</option>`).join("");
+    const tfOpts = CFG.timeframes.map(s => `<option ${s === "1h" ? "selected" : ""}>${s}</option>`).join("");
+    const locked = !tool.free && !unlocked();
+    view.innerHTML = `<div class="wrap" style="padding-top:34px">
+      <a href="#tools" class="small">← All tools</a>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap">
+        <h1 style="font-size:32px">${esc(tool.name)}</h1>
+        <span class="pill ${tool.free ? "free" : "gated"}">${tool.free ? "Free · no signup" : "Free account"}</span>
+        ${tool.tags.map(x => `<span class="tag">${esc(x)}</span>`).join("")}
+      </div>
+      <p class="muted" style="max-width:760px;margin-top:8px">${esc(tool.desc)}</p>
+      <div class="controls">
+        ${tool.noSymbol ? "" : `<label>Symbol</label><select id="ctl-symbol">${symbolOpts}</select>`}
+        ${tool.noTf ? "" : `<label>Timeframe</label><select id="ctl-tf">${tfOpts}</select>`}
+        <button class="btn small ghost" id="ctl-refresh">Refresh</button>
+        <span class="small muted" id="ctl-updated"></span>
+      </div>
+      <div class="lockwrap panel" id="tool-panel">
+        <div id="tool-body"></div>
+        ${locked ? `<div class="lockoverlay"><div>
+          <h3>This tool is part of the free account</h3>
+          <p class="muted" style="margin:10px 0 16px">Unlock all 17 tools with your partner-exchange UID — or use demo unlock to test everything now.</p>
+          <button class="btn" id="lock-unlock">Unlock free</button></div></div>` : ""}
+      </div>
+      <div class="guide" style="max-width:820px">
+        <h3>How to read the ${esc(tool.name)}</h3>
+        <p class="muted">${esc(tool.guide.intro)}</p>
+        <ul>${tool.guide.bullets.map(b => `<li>${esc(b)}</li>`).join("")}</ul>
+        <h3>Frequently asked questions</h3>
+        <div class="faq">${tool.guide.faqs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}</div>
+        <h3>Related tools</h3>
+        <p>${TOOLS.filter(t => t.id !== tool.id).slice(0, 4).map(t => `<a href="#/tool/${t.id}">${esc(t.name)}</a>`).join(" · ")}</p>
+      </div>
+      <div style="height:30px"></div></div>`;
+    const body = document.getElementById("tool-body");
+    const run = async () => {
+      const symbol = (document.getElementById("ctl-symbol") || {}).value || CFG.defaultSymbol;
+      const tf = (document.getElementById("ctl-tf") || {}).value || "1h";
+      try {
+        await tool.render(body, { symbol, tf });
+        const u = document.getElementById("ctl-updated");
+        if (u) u.textContent = "Updated " + new Date().toLocaleTimeString() + (A.isDemo() ? " · demo data" : " · live public data");
+      } catch (e) {
+        body.innerHTML = `<div class="banner show">Something failed while loading this tool (${esc(e.message || e)}). Check your connection and press Refresh.</div>`;
+      }
+    };
+    document.getElementById("ctl-refresh").onclick = run;
+    ["ctl-symbol", "ctl-tf"].forEach(id => { const el = document.getElementById(id); if (el) el.onchange = run; });
+    if (locked) document.getElementById("lock-unlock").onclick = openModal;
+    run();
+    if (["order-flow", "sector-screener", "futures-screener"].includes(tool.id))
+      refreshTimer = setInterval(run, 60000);
+    window.scrollTo(0, 0);
+  }
+
+  function route() {
+    if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+    const hash = location.hash || "#/";
+    const m = hash.match(/^#\/tool\/([\w-]+)/);
+    if (m) { const tool = TOOLS.find(t => t.id === m[1]); if (tool) return toolPage(tool); }
+    home();
+    const anchor = hash.replace("#", "");
+    if (anchor && anchor !== "/") { const el = document.getElementById(anchor); if (el) el.scrollIntoView(); }
+  }
+  window.addEventListener("hashchange", route);
+  route();
+})();

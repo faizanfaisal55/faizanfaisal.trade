@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faizan Faisal Trades — Crypto Order Flow Terminal</title>
+<meta name="description" content="Browser-based crypto trading terminal: order flow, footprint charts, volume profile, screeners and confluence tools. Three tools free without signup.">
+<link rel="canonical" href="https://faizanfaisal.trade/">
+<meta property="og:title" content="Faizan Faisal Trades — Crypto Order Flow Terminal">
+<meta property="og:description" content="Order flow, levels and screeners in one browser terminal.">
+<meta property="og:url" content="https://faizanfaisal.trade/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230ea5e9'/%3E%3Cpath d='M14 44 L26 30 L34 37 L50 18' stroke='%2304121a' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<header class="topbar"><div class="wrap">
+  <a class="logo" href="#/"><span class="logo-mark" id="logo-mark">FFT</span><span id="brand-name">Faizan Faisal Trades</span></a>
+  <nav class="main">
+    <a href="#tools">Tools</a><a href="#how">How it works</a><a href="#partner">Partner</a><a href="#guides">Guides</a><a href="#faq">FAQ</a>
+  </nav>
+  <button class="btn small" id="nav-cta" style="margin-left:auto">Enter terminal</button>
+</div></header>
+
+<main id="view"></main>
+
+<footer><div class="wrap">
+  <div class="cols">
+    <div><b id="foot-brand" style="color:var(--text)">Faizan Faisal Trades</b>
+      <p style="margin-top:8px">Order flow, market structure and key levels in one browser terminal. Nothing to install, no API keys, no custody of funds.</p>
+      <p style="margin-top:8px" id="foot-domain">faizanfaisal.trade</p></div>
+    <div><b style="color:var(--text)">Tools</b><p style="margin-top:8px" id="foot-tools"></p></div>
+  </div>
+  <p><b>Risk disclaimer:</b> This site provides educational market analytics only. It is not financial advice, not a signal service and not a recommendation to buy or sell any asset. Crypto and leveraged trading carry a high risk of loss, including loss of your entire capital. Data comes from public exchange APIs and may be delayed or inaccurate. Always do your own research.</p>
+  <p style="margin-top:10px">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span>. All tools read public market data only.</p>
+</div></footer>
+
+<div class="modal-back" id="unlock-modal"><div class="modal">
+  <h3>Unlock all 17 tools — free</h3>
+  <p id="modal-text">Create your account with our partner exchange using the referral code, then enter your exchange UID here. We never ask for your password, API keys or funds — only the UID.</p>
+  <label>Partner exchange UID</label>
+  <input type="text" id="uid-input" placeholder="e.g. 123456789" autocomplete="off">
+  <button class="btn" id="uid-submit" style="width:100%">Unlock with UID</button>
+  <button class="btn ghost" id="demo-unlock" style="width:100%;margin-top:10px">Demo unlock (test everything)</button>
+  <button class="btn ghost" id="modal-close" style="width:100%;margin-top:10px">Close</button>
+  <p class="small" id="modal-msg" style="margin-top:10px"></p>
+</div></div>
+
+<script src="assets/config.js"></script>
+<script src="assets/indicators.js"></script>
+<script src="assets/api.js"></script>
+<script src="assets/tools.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
