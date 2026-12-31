@@ -10,6 +10,9 @@
 <meta property="og:description" content="Order flow, levels and screeners in one browser terminal.">
 <meta property="og:url" content="https://faizanfaisal.trade/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230ea5e9'/%3E%3Cpath d='M14 44 L26 30 L34 37 L50 18' stroke='%2304121a' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body>
@@ -28,10 +31,10 @@
     <div><b id="foot-brand" style="color:var(--text)">Faizan Faisal Trades</b>
       <p style="margin-top:8px">Order flow, market structure and key levels in one browser terminal. Nothing to install, no API keys, no custody of funds.</p>
       <p style="margin-top:8px" id="foot-domain">faizanfaisal.trade</p></div>
-    <div><b style="color:var(--text)">Tools</b><p style="margin-top:8px" id="foot-tools"></p></div>
+    <div><b style="color:var(--text)">Tools</b><p class="foot-links" style="margin-top:8px" id="foot-tools"></p></div>
   </div>
   <p><b>Risk disclaimer:</b> This site provides educational market analytics only. It is not financial advice, not a signal service and not a recommendation to buy or sell any asset. Crypto and leveraged trading carry a high risk of loss, including loss of your entire capital. Data comes from public exchange APIs and may be delayed or inaccurate. Always do your own research.</p>
-  <p style="margin-top:10px">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span>. All tools read public market data only.</p>
+  <p style="margin-top:10px">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span>. All tools read public market data only.<span class="version-tag">v3.0</span></p>
 </div></footer>
 
 <div class="modal-back" id="unlock-modal"><div class="modal">
@@ -57,6 +60,7 @@
 <script src="assets/api.js"></script>
 <script src="assets/sectors-data.js"></script>
 <script src="assets/exchanges.js"></script>
+<script src="assets/charts.js"></script>
 <script src="assets/tools.js"></script>
 <script src="assets/app.js"></script>
 </body>

@@ -13,53 +13,14 @@
   const cls = n => n >= 0 ? "pos" : "neg";
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  function setupCanvas(cv, h) {
-    const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 800;
-    cv.width = w * dpr; cv.height = (h || cv.clientHeight || 320) * dpr;
-    const ctx = cv.getContext("2d"); ctx.scale(dpr, dpr);
-    return { ctx, w, h: h || cv.clientHeight || 320 };
-  }
-  function drawLines(cv, series, opts = {}) {
-    const { ctx, w, h } = setupCanvas(cv, opts.height);
-    const all = series.flatMap(s => s.data).filter(v => isFinite(v));
-    if (!all.length) return;
-    let min = Math.min(...all), max = Math.max(...all);
-    if (opts.min !== undefined) min = opts.min; if (opts.max !== undefined) max = opts.max;
-    const pad = (max - min) * 0.08 || 1; min -= pad; max += pad;
-    const X = i => 8 + (w - 70) * i / (Math.max(...series.map(s => s.data.length)) - 1 || 1);
-    const Y = v => 10 + (h - 34) * (1 - (v - min) / (max - min));
-    ctx.strokeStyle = "#1c2a3f"; ctx.fillStyle = "#8fa3bb"; ctx.font = "11px sans-serif";
-    for (let g = 0; g <= 4; g++) { const v = min + (max - min) * g / 4, y = Y(v);
-      ctx.beginPath(); ctx.moveTo(8, y); ctx.lineTo(w - 62, y); ctx.stroke();
-      ctx.fillText(fmt(v, Math.abs(v) < 10 ? 2 : 0), w - 58, y + 3); }
-    if (opts.hlines) for (const hl of opts.hlines) { ctx.strokeStyle = hl.color || "#f5b544"; ctx.setLineDash([5, 4]);
-      ctx.beginPath(); ctx.moveTo(8, Y(hl.value)); ctx.lineTo(w - 62, Y(hl.value)); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = hl.color || "#f5b544"; ctx.fillText(hl.label || "", 12, Y(hl.value) - 4); ctx.fillStyle = "#8fa3bb"; }
-    for (const s of series) { ctx.strokeStyle = s.color; ctx.lineWidth = s.width || 1.6; ctx.beginPath();
-      s.data.forEach((v, i) => { const x = X(i), y = Y(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); }
-    ctx.lineWidth = 1;
-    let lx = 12; ctx.font = "bold 11px sans-serif";
-    for (const s of series) { if (!s.label) continue; ctx.fillStyle = s.color; ctx.fillText(s.label, lx, 16); lx += ctx.measureText(s.label).width + 16; }
-  }
-  function drawCandles(cv, klines, overlays = []) {
-    const { ctx, w, h } = setupCanvas(cv);
-    const data = klines.slice(-110);
-    const all = data.flatMap(c => [c.high, c.low]).concat(overlays.flatMap(o => o.data.slice(-110)));
-    let min = Math.min(...all), max = Math.max(...all); const pad = (max - min) * 0.06 || 1; min -= pad; max += pad;
-    const Y = v => 10 + (h - 30) * (1 - (v - min) / (max - min));
-    const cw = (w - 70) / data.length;
-    ctx.strokeStyle = "#1c2a3f"; ctx.fillStyle = "#8fa3bb"; ctx.font = "11px sans-serif";
-    for (let g = 0; g <= 4; g++) { const v = min + (max - min) * g / 4; ctx.beginPath(); ctx.moveTo(8, Y(v)); ctx.lineTo(w - 62, Y(v)); ctx.stroke(); ctx.fillText(fmt(v, 0), w - 58, Y(v) + 3); }
-    data.forEach((c, i) => { const x = 8 + i * cw + cw * 0.2, up = c.close >= c.open;
-      ctx.strokeStyle = ctx.fillStyle = up ? "#22c55e" : "#ef4444";
-      ctx.beginPath(); ctx.moveTo(x + cw * 0.3, Y(c.high)); ctx.lineTo(x + cw * 0.3, Y(c.low)); ctx.stroke();
-      const y1 = Y(Math.max(c.open, c.close)), y2 = Y(Math.min(c.open, c.close));
-      ctx.fillRect(x, y1, cw * 0.6, Math.max(1.5, y2 - y1)); });
-    for (const o of overlays) { const d = o.data.slice(-110); ctx.strokeStyle = o.color; ctx.lineWidth = 1.5; ctx.beginPath();
-      d.forEach((v, i) => { const x = 8 + i * cw + cw * 0.5; i ? ctx.lineTo(x, Y(v)) : ctx.moveTo(x, Y(v)); }); ctx.stroke(); }
-    ctx.lineWidth = 1;
-  }
-  const kpi = (label, value, sub) => `<div class="kpi"><span>${label}</span><b>${value}</b>${sub ? `<div class="small muted">${sub}</div>` : ""}</div>`;
+  const CH = window.FFT_CHARTS;
+  const setupCanvas = (cv, h) => CH.setup(cv, h);
+  const drawLines = (cv, series, opts) => CH.drawLines(cv, series, opts || {});
+  const drawCandles = (cv, klines, overlays, opts) =>
+    CH.drawCandles(cv, klines, Object.assign({}, opts || {}, { overlays: overlays || [] }));
+  const chartWrap = (title, id, cls) =>
+    `<div class="chart-wrap"><div class="chart-title"><h3>${title}</h3></div><canvas class="chart ${cls||""}" id="${id}"></canvas></div>`;
+  const kpi = (label, value, sub) => `<div class="kpi"><span>${label}</span><b>${value}</b>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
   const demoNote = () => A.isDemo() ? `<div class="banner show">Live exchange data is unreachable from this browser right now (network, CORS or regional block), so you are seeing clearly-labeled <b>demo data</b>. The tool logic is identical.</div>` : "";
   const table = (head, rows) => `<div class="tablewrap"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 
@@ -141,9 +102,10 @@
       }).filter(r=>r.members.length).sort((a,b)=>b.h1-a.h1);
       const totalMapped = sectorData.reduce((a,x)=>a+x.coins.length,0);
       el.innerHTML = demoNote() + `<div class="kpis">${kpi("Leading sector (1H median)",esc(rows[0].name),pct(rows[0].h1))}${kpi("Lagging sector (1H)",esc(rows[rows.length-1].name),pct(rows[rows.length-1].h1))}${kpi("Coins mapped",totalMapped+" ("+mapped.length+" live)","25 sectors")}${kpi("Method","Median + cap-weighted","20% cap per coin")}</div>` +
-        table(["Sector","1H median","1H cap-wtd","4H median","24H median","24H cap-wtd","Coins live","Top coin (24H)"],
+        table(["Sector","1H median","1H strength","1H cap-wtd","4H median","24H median","24H cap-wtd","Coins live","Top coin (24H)"],
           rows.map(r=>{const top=[...r.members].sort((a,b)=>b.h24-a.h24)[0];
-            return `<tr><td><b>${esc(r.name)}</b></td><td class="${cls(r.h1)}">${pct(r.h1)}</td><td class="${cls(r.cw1)}">${pct(r.cw1)}</td><td class="${cls(r.h4)}">${pct(r.h4)}</td><td class="${cls(r.h24)}">${pct(r.h24)}</td><td class="${cls(r.cw24)}">${pct(r.cw24)}</td><td>${r.members.length}</td><td>${top?esc(top.base)+" "+pct(top.h24):"—"}</td></tr>`;})) +
+            const maxAbs=Math.max(...rows.map(x=>Math.abs(x.h1)),0.01);
+            return `<tr><td><b>${esc(r.name)}</b></td><td class="${cls(r.h1)}">${pct(r.h1)}</td><td><div class="meter"><i style="width:${Math.min(100,Math.abs(r.h1)/maxAbs*100)}%;background:${r.h1>=0?"var(--green)":"var(--red)"}"></i></div></td><td class="${cls(r.cw1)}">${pct(r.cw1)}</td><td class="${cls(r.h4)}">${pct(r.h4)}</td><td class="${cls(r.h24)}">${pct(r.h24)}</td><td class="${cls(r.cw24)}">${pct(r.cw24)}</td><td>${r.members.length}</td><td>${top?esc(top.base)+" "+pct(top.h24):"—"}</td></tr>`;})) +
         `<p class="small muted" style="margin-top:10px">Mapping is hand-maintained and approximate; weights are rough relative sizes. Rolling 1H/4H sampled from the ${sampled.length} most liquid mapped coins; 24H uses every live member.</p>`;
     }},
 
@@ -157,9 +119,9 @@
       const {rows,score}=await confluence(symbol);
       const verdict = score>=15?"Strong bullish agreement":score>=12?"Bullish lean":score<=5?"Strong bearish agreement":score<=8?"Bearish lean":"Mixed / ranging";
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("Confluence score",score+" / 20",verdict)}${kpi("Price",fmt(rows[1].price))}${kpi("Signals checked","20","4 checks × 5 timeframes")}</div>
-        <div class="scorebar"><i style="width:${score*5}%"></i></div><div style="height:16px"></div>`+
+        <div class="scorebar"><i style="--score:${Math.max(score,1)};width:${score*5}%"></i></div><div style="height:16px"></div>`+
         table(["Timeframe","Price vs EMA200","OBV trend","RSI 14","Price vs VWAP","Sub-score"],
-          rows.map(r=>`<tr><td><b>${r.tf}</b></td><td class="${cls(r.checks[0]?1:-1)}">${r.checks[0]?"Above":"Below"}</td><td class="${cls(r.checks[1]?1:-1)}">${r.checks[1]?"Rising":"Falling"}</td><td class="${cls(r.rsi-50)}">${r.rsi.toFixed(1)}</td><td class="${cls(r.checks[3]?1:-1)}">${r.checks[3]?"Above":"Below"}</td><td><b>${r.sub} / 4</b></td></tr>`));
+          rows.map(r=>`<tr><td><b>${r.tf}</b></td><td class="${cls(r.checks[0]?1:-1)}">${r.checks[0]?"Above":"Below"}</td><td class="${cls(r.checks[1]?1:-1)}">${r.checks[1]?"Rising":"Falling"}</td><td class="${cls(r.rsi-50)}">${r.rsi.toFixed(1)}</td><td class="${cls(r.checks[3]?1:-1)}">${r.checks[3]?"Above":"Below"}</td><td><b>${r.sub} / 4</b> <span class="meter" style="display:inline-block;vertical-align:middle;width:64px"><i style="width:${r.sub*25}%;background:${r.sub>=3?"var(--green)":r.sub<=1?"var(--red)":"var(--amber)"}"></i></span></td></tr>`));
     }},
 
   { id:"position-size", name:"Position Size Calculator", free:true, tags:["Risk first"], noSymbol:true, noTf:true,
@@ -204,10 +166,13 @@
       <p style="margin-bottom:12px">${venueStrip}</p>
       <div class="cols"><div><h3 style="margin-bottom:8px">Aggregated depth ladder</h3>${table(["Price","Size","Depth"],ladder.map(r=>`<tr class="ladder"><td class="${r.side==="bid"?"pos":"neg"}">${fmt(r.p)}</td><td>${fmt(r.q,4)}</td><td><div class="depthbar" style="width:${Math.max(3,r.q/maxQ*100)}%;background:${r.side==="bid"?"var(--green)":"var(--red)"}"></div></td></tr>`))}
       <h3 style="margin:16px 0 8px">Whale prints (≥ $100k, recent)</h3><div id="of-whales">${whales.length?table(["Time","Side","USD value","Price","Venue"],whales.slice(0,10).map(w=>`<tr><td>${new Date(w.time).toLocaleTimeString()}</td><td class="${w.isBuyerMaker?"neg":"pos"}">${w.isBuyerMaker?"Sell":"Buy"}</td><td>$${fmt(w.usd,0)}</td><td>${fmt(w.price)}</td><td>${esc(w.venue||"")}</td></tr>`)):`<p class="muted small">No whale-sized prints in the recent public trade window, or the trade feed is unreachable from this browser.</p>`}</div></div>
-      <div><h3 style="margin-bottom:8px">Cumulative volume delta</h3><canvas class="chart small" id="of-cvd"></canvas>
+      <div>${chartWrap("Price ("+esc(tf)+")","of-price","small")}
+      <div style="height:14px"></div>${chartWrap("Cumulative volume delta — last 500 trades","of-cvd","small")}
       <h3 style="margin:16px 0 8px">Liquidations (live stream)</h3><div id="of-liq"><p class="muted small">Connecting to the liquidation stream…</p></div>
       <h3 style="margin:16px 0 8px">Recent bar stats</h3>${table(["Time","Volume","Delta","Delta %"],k.slice(-8).reverse().map(c=>{const delta=2*c.takerBuy-c.volume;return `<tr><td>${new Date(c.time).toLocaleTimeString()}</td><td>${fmt(c.volume,1)}</td><td class="${cls(delta)}">${fmt(delta,1)}</td><td class="${cls(delta)}">${c.volume?(delta/c.volume*100).toFixed(1):0}%</td></tr>`;}))}</div></div>`;
-      drawLines(el.querySelector("#of-cvd"),[{data:cvdSeries,color:"#22d3ee",label:"CVD $"}],{height:200});
+      drawCandles(el.querySelector("#of-price"),k,[{data:I.ema(I.closes(k),21),color:"#f5b544",label:"EMA 21"}],{height:210,window:90});
+      drawLines(el.querySelector("#of-cvd"),[{data:cvdSeries,color:"#22d3ee",label:"CVD $",fill:"rgba(34,211,238,.13)"}],
+        {height:210,zero:true,fillFirst:true,times:trades.map(t=>t.time),yFmt:v=>"$"+CH.fmtCompact(v)});
       if (window.__fftLiqClose) { try{window.__fftLiqClose();}catch(e){} window.__fftLiqClose=null; }
       const liqEl = el.querySelector("#of-liq"); const liqRows=[];
       if (X && X.liquidations) {
@@ -254,7 +219,7 @@
         `<p class="small" style="margin-top:10px">Candle delta: ${deltas.map((d,i)=>`<span class="${cls(d)}">${new Date(candles[i].time).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} $${fmt(d,0)}</span>`).join(" · ")}</p>
         <h3 style="margin:20px 0 8px">Liquidity heatmap — live recording</h3>
         <p class="muted small" style="margin-bottom:8px">Recording aggregated depth snapshots every few seconds while this page is open. Brighter = more size resting. History before you opened the tool does not exist in public data.</p>
-        <canvas class="chart" id="fp-heat"></canvas><p class="small muted" id="fp-heat-meta">Waiting for first snapshot…</p>`;
+        <div class="chart-wrap"><canvas class="chart" id="fp-heat"></canvas></div><p class="small muted" id="fp-heat-meta">Waiting for first snapshot…</p>`;
       const X=window.FFT_EXCHANGES; const snaps=[];
       const drawHeat=()=>{
         const cv=el.querySelector("#fp-heat"); if(!cv||!document.body.contains(cv)) return;
@@ -268,11 +233,13 @@
         snaps.forEach((sn,si)=>{
           const x=8+si*colW;
           const paint=(levels,color)=>{for(const [p,q] of levels){const y=10+(h-30)*(1-(p-mn)/((mx-mn)||1));
-            ctx.globalAlpha=Math.min(1,0.15+0.85*(q/maxQ)); ctx.fillStyle=color; ctx.fillRect(x,y-2,colW,4);}};
+            ctx.globalAlpha=Math.min(1,0.12+0.88*Math.log1p(q)/Math.log1p(maxQ)); ctx.fillStyle=color; ctx.fillRect(x,y-2,colW,4);}};
           paint(sn.bids,"#22c55e"); paint(sn.asks,"#ef4444"); ctx.globalAlpha=1;
         });
         ctx.fillStyle="#8fa3bb"; ctx.font="11px sans-serif";
-        ctx.fillText(fmt(mx),w-58,14); ctx.fillText(fmt(mn),w-58,h-8);
+        ctx.fillText(CH.fmtPrice(mx),w-62,14); ctx.fillText(CH.fmtPrice((mx+mn)/2),w-62,h/2);
+        ctx.fillText(CH.fmtPrice(mn),w-62,h-22);
+        ctx.fillText("← earlier        now →",10,h-6);
         const meta=el.querySelector("#fp-heat-meta");
         if(meta) meta.textContent=snaps.length+" depth snapshot(s) recorded since opening · venues live in latest snapshot: "+(snaps[snaps.length-1].venues||"—");
       };
@@ -299,10 +266,13 @@
       const k=await A.klines(symbol,tf,300), vp=I.volumeProfile(k,44), price=k[k.length-1].close;
       const maxV=Math.max(...vp.bins.map(b=>b.volume));
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("POC",fmt(vp.poc))}${kpi("Value area high",fmt(vp.vah))}${kpi("Value area low",fmt(vp.val))}${kpi("Price vs value",price>vp.vah?"Above value":price<vp.val?"Below value":"Inside value",fmt(price))}</div>
-      <canvas class="chart" id="vp-chart"></canvas><div style="height:14px"></div>`+
+      ${chartWrap("Price with volume profile (right) — POC / value area marked","vp-chart","tall")}<div style="height:14px"></div>`+
         table(["Price level","Volume","Share"],[...vp.bins].reverse().filter((_,i)=>i%2===0).map(b=>`<tr class="ladder"><td>${fmt(b.price)}${Math.abs(b.price-vp.poc)<(vp.bins[1].price-vp.bins[0].price)?" ← POC":""}</td><td>${fmt(b.volume,0)}</td><td><div class="depthbar" style="width:${Math.max(2,b.volume/maxV*100)}%;background:${b.price<=vp.vah&&b.price>=vp.val?"var(--accent)":"#33506e"}"></div></td></tr>`));
-      drawCandles(el.querySelector("#vp-chart"),k,[]);
-      const cv=el.querySelector("#vp-chart"); // overlay levels by redrawing lines chart beneath is complex; levels listed in KPIs/table
+      drawCandles(el.querySelector("#vp-chart"),k,[{data:I.ema(I.closes(k),50),color:"#a78bfa",label:"EMA 50"}],
+        {height:420,profile:vp,hlines:[
+          {value:vp.poc,color:"#f5b544",label:"POC "+CH.fmtPrice(vp.poc)},
+          {value:vp.vah,color:"#22d3ee",label:"VAH "+CH.fmtPrice(vp.vah)},
+          {value:vp.val,color:"#22d3ee",label:"VAL "+CH.fmtPrice(vp.val)}]});
     }},
 
   { id:"tpo", name:"TPO Chart", tags:["Market Profile","Initial balance","Day type"],
@@ -320,7 +290,7 @@
       const poc=[...rows].sort((a,b)=>b.letters.length-a.letters.length)[0];
       const ib=k.slice(-24); const ibHi=Math.max(...ib.slice(0,2).map(c=>c.high)), ibLo=Math.min(...ib.slice(0,2).map(c=>c.low));
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("TPO POC",fmt(poc.price))}${kpi("Profile high",fmt(hi))}${kpi("Profile low",fmt(lo))}${kpi("Initial balance (first 2h)",fmt(ibLo)+" – "+fmt(ibHi))}</div>`+
-        table(["Price","TPO letters (48h, hourly)"],[...rows].reverse().map(r=>`<tr class="ladder"><td>${fmt(r.price)}${r===poc?" ← POC":""}</td><td style="text-align:left;letter-spacing:2px;color:var(--accent)">${esc(r.letters)}</td></tr>`));
+        table(["Price","Time at price","TPO letters (48h, hourly)"],[...rows].reverse().map(r=>`<tr class="ladder"><td>${fmt(r.price)}${r===poc?" ← POC":""}</td><td><div class="meter"><i style="width:${poc.letters.length?r.letters.length/poc.letters.length*100:0}%;background:${r===poc?"var(--amber)":"var(--accent)"}"></i></div></td><td style="text-align:left;letter-spacing:2px;color:var(--accent)">${esc(r.letters)}</td></tr>`));
     }},
 
   { id:"rsi-screener", name:"RSI Screener", tags:["Overbought","Oversold"], noSymbol:true,
@@ -333,10 +303,11 @@
       const tickers=(await A.allTickers24()).filter(t=>t.symbol.endsWith("USDT")).sort((a,b)=>b.quoteVolume-a.quoteVolume).slice(0,28);
       const rows=[];
       await Promise.allSettled(tickers.map(async t=>{const k=await A.klines(t.symbol,tf,120);const r=I.rsi(I.closes(k),14);
-        rows.push({s:t.symbol,price:+t.lastPrice,ch:+t.priceChangePercent,rsi:r[r.length-1],prev:r[r.length-2]});}));
+        rows.push({s:t.symbol,price:+t.lastPrice,ch:+t.priceChangePercent,rsi:r[r.length-1],prev:r[r.length-2],closes:I.closes(k).slice(-40)});}));
       rows.sort((a,b)=>b.rsi-a.rsi);
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("Overbought (≥70)",rows.filter(r=>r.rsi>=70).length)}${kpi("Oversold (≤30)",rows.filter(r=>r.rsi<=30).length)}${kpi("Pairs scanned",rows.length,tf+" RSI 14")}</div>`+
-        table(["Symbol","Price","24H","RSI","State"],rows.map(r=>`<tr><td><b>${esc(r.s)}</b></td><td>${fmt(r.price)}</td><td class="${cls(r.ch)}">${pct(r.ch)}</td><td class="${r.rsi>=70?"neg":r.rsi<=30?"pos":""}"><b>${r.rsi.toFixed(1)}</b></td><td>${r.rsi>=70?"Overbought":r.rsi<=30?"Oversold":r.rsi>=50?"Bullish side":"Bearish side"}</td></tr>`));
+        table(["Symbol","Price","24H","Trend (40 bars)","RSI","RSI level","State"],rows.map((r,ri)=>`<tr><td><b>${esc(r.s)}</b></td><td>${fmt(r.price)}</td><td class="${cls(r.ch)}">${pct(r.ch)}</td><td><canvas class="spark" id="rsi-spark-${ri}"></canvas></td><td class="${r.rsi>=70?"neg":r.rsi<=30?"pos":""}"><b>${r.rsi.toFixed(1)}</b></td><td><div class="meter"><i style="width:${r.rsi}%;background:${r.rsi>=70?"var(--red)":r.rsi<=30?"var(--green)":"var(--amber)"}"></i></div></td><td>${r.rsi>=70?"Overbought":r.rsi<=30?"Oversold":r.rsi>=50?"Bullish side":"Bearish side"}</td></tr>`));
+      rows.forEach((r,ri)=>{const cv=el.querySelector("#rsi-spark-"+ri); if(cv)CH.sparkline(cv,r.closes,r.ch>=0?"#16c784":"#ea3943");});
     }},
 
   { id:"futures-screener", name:"Futures Screener", tags:["Funding","Open interest"], noSymbol:true, noTf:true,
@@ -368,10 +339,11 @@
       const rows=[];
       await Promise.allSettled(tickers.map(async t=>{const k=await A.klines(t.symbol,tf,320),c=I.closes(k),price=c[c.length-1];
         const ema=I.ema(c,200).pop(),obv=I.obv(k),obvE=I.ema(obv,21).pop();
-        rows.push({s:t.symbol,price,ch:+t.priceChangePercent,trend:price>ema,vol:obv[obv.length-1]>obvE,dist:(price/ema-1)*100});}));
+        rows.push({s:t.symbol,price,ch:+t.priceChangePercent,trend:price>ema,vol:obv[obv.length-1]>obvE,dist:(price/ema-1)*100,closes:c.slice(-40)});}));
       rows.sort((a,b)=>(b.trend+b.vol)-(a.trend+a.vol)||b.ch-a.ch);
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("Both aligned up",rows.filter(r=>r.trend&&r.vol).length)}${kpi("Both aligned down",rows.filter(r=>!r.trend&&!r.vol).length)}${kpi("Mixed",rows.filter(r=>r.trend!==r.vol).length)}</div>`+
-        table(["Symbol","Price","24H","Price vs EMA200","OBV trend","Alignment"],rows.map(r=>`<tr><td><b>${esc(r.s)}</b></td><td>${fmt(r.price)}</td><td class="${cls(r.ch)}">${pct(r.ch)}</td><td class="${cls(r.dist)}">${pct(r.dist)}</td><td class="${cls(r.vol?1:-1)}">${r.vol?"Rising":"Falling"}</td><td>${r.trend&&r.vol?"▲ Aligned up":!r.trend&&!r.vol?"▼ Aligned down":"Mixed"}</td></tr>`));
+        table(["Symbol","Price","24H","Trend (40 bars)","Price vs EMA200","OBV trend","Alignment"],rows.map((r,ri)=>`<tr><td><b>${esc(r.s)}</b></td><td>${fmt(r.price)}</td><td class="${cls(r.ch)}">${pct(r.ch)}</td><td><canvas class="spark" id="tr-spark-${ri}"></canvas></td><td class="${cls(r.dist)}">${pct(r.dist)}</td><td class="${cls(r.vol?1:-1)}">${r.vol?"Rising":"Falling"}</td><td>${r.trend&&r.vol?"▲ Aligned up":!r.trend&&!r.vol?"▼ Aligned down":"Mixed"}</td></tr>`));
+      rows.forEach((r,ri)=>{const cv=el.querySelector("#tr-spark-"+ri); if(cv)CH.sparkline(cv,r.closes,r.trend?"#16c784":"#ea3943");});
     }},
 
   { id:"confluence-zones", name:"Confluence Zones", tags:["Graded A–C","Support / Resistance"],
@@ -383,9 +355,14 @@
       el.innerHTML=`<div class="loading">Mapping zones…</div>`;
       const z=await zones(symbol,tf);
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("Price",fmt(z.price))}${kpi("ATR ("+tf+")",fmt(z.atr))}${kpi("Grade A zones",z.zones.filter(x=>x.grade==="A").length)}</div>
-      <canvas class="chart" id="cz-chart"></canvas><div style="height:14px"></div>`+
+      ${chartWrap("Price with graded confluence zones","cz-chart","tall")}<div style="height:14px"></div>`+
         table(["Zone price","Type","Distance","Grade","Sources"],z.zones.map(x=>`<tr><td><b>${fmt(x.price)}</b></td><td class="${x.type==="Support"?"pos":"neg"}">${x.type}</td><td class="${cls(x.dist)}">${pct(x.dist)}</td><td><b>${x.grade}</b></td><td style="text-align:left">${esc(x.srcs.join(" · "))}</td></tr>`));
-      drawCandles(el.querySelector("#cz-chart"),z.klines,[{data:z.klines.map(()=>z.zones[0]?z.zones[0].price:z.price),color:"#f5b544"}]);
+      drawCandles(el.querySelector("#cz-chart"),z.klines,[
+        {data:I.ema(I.closes(z.klines),50),color:"#a78bfa",label:"EMA 50"},
+        {data:I.ema(I.closes(z.klines),200),color:"#64769a",label:"EMA 200"}],
+        {height:420,hlines:z.zones.slice(0,7).map(x=>({value:x.price,
+          color:x.grade==="A"?"#f5b544":x.type==="Support"?"#16c784":"#ea3943",
+          label:x.grade+" "+CH.fmtPrice(x.price)}))});
     }},
 
   { id:"anchored-vwap", name:"Anchored VWAP", tags:["Daily → Yearly"],
@@ -400,11 +377,13 @@
       const rows=anchors.map(([name,days])=>{const v=I.anchoredVwap(k,Math.max(0,k.length-days)).pop();
         return {name,v,dist:(price/v-1)*100};});
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("Price",fmt(price))}${rows.slice(0,3).map(r=>kpi(r.name+" VWAP",fmt(r.v),pct(r.dist)+" away")).join("")}</div>
-      <canvas class="chart" id="av-chart"></canvas><div style="height:14px"></div>`+
+      ${chartWrap("Price with anchored VWAPs (daily candles)","av-chart","tall")}<div style="height:14px"></div>`+
         table(["Anchor","VWAP","Distance","Price position"],rows.map(r=>`<tr><td><b>${r.name}</b></td><td>${fmt(r.v)}</td><td class="${cls(r.dist)}">${pct(r.dist)}</td><td class="${cls(r.dist)}">${r.dist>=0?"Above":"Below"}</td></tr>`));
       drawCandles(el.querySelector("#av-chart"),k.slice(-180),[
-        {data:I.anchoredVwap(k,Math.max(0,k.length-30)).slice(-180),color:"#22d3ee"},
-        {data:I.anchoredVwap(k,Math.max(0,k.length-90)).slice(-180),color:"#f5b544"}]);
+        {data:I.anchoredVwap(k,Math.max(0,k.length-30)),color:"#22d3ee",label:"Monthly VWAP"},
+        {data:I.anchoredVwap(k,Math.max(0,k.length-90)),color:"#f5b544",label:"Quarterly VWAP"},
+        {data:I.anchoredVwap(k,Math.max(0,k.length-365)),color:"#a78bfa",label:"Yearly VWAP"}],
+        {height:420,window:180});
     }},
 
   { id:"fibonacci", name:"Fibonacci Levels", tags:["Golden pocket","Swing-based"],
@@ -416,10 +395,13 @@
       el.innerHTML=`<div class="loading">Finding swing…</div>`;
       const k=await A.klines(symbol,tf,300),fib=I.swingLevels(k),price=k[k.length-1].close;
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("Swing high",fmt(fib.high))}${kpi("Swing low",fmt(fib.low))}${kpi("Swing direction",fib.direction==="up"?"Up (pullback levels)":"Down (bounce levels)")}${kpi("Price",fmt(price))}</div>
-      <canvas class="chart" id="fib-chart"></canvas><div style="height:14px"></div>`+
+      ${chartWrap("Swing retracement levels","fib-chart","tall")}<div style="height:14px"></div>`+
         table(["Retracement","Price","Distance","Note"],fib.levels.map(l=>{const d=(l.price/price-1)*100;
           return `<tr><td><b>${(l.ratio*100).toFixed(1)}%</b></td><td>${fmt(l.price)}</td><td class="${cls(d)}">${pct(d)}</td><td>${l.ratio===0.618||l.ratio===0.65?"Golden pocket":l.ratio===0.5?"Midpoint":""}</td></tr>`;}));
-      drawCandles(el.querySelector("#fib-chart"),k,[{data:k.map(()=>fib.levels.find(l=>l.ratio===0.618).price),color:"#f5b544"}]);
+      drawCandles(el.querySelector("#fib-chart"),k,[{data:I.ema(I.closes(k),50),color:"#64769a",label:"EMA 50"}],
+        {height:420,hlines:fib.levels.map(l=>({value:l.price,
+          color:(l.ratio===0.618||l.ratio===0.65)?"#f5b544":"rgba(125,142,168,.85)",
+          label:(l.ratio*100).toFixed(1)+"% "+CH.fmtPrice(l.price)}))});
     }},
 
   { id:"coin-report", name:"Coin Report", tags:["One-coin verdict"],
@@ -429,14 +411,18 @@
       [["What feeds the verdict?","The 20-signal confluence score, nearest graded zones, RSI and futures funding."],...stdFaq("Coin Report")]),
     async render(el,{symbol,tf}){
       el.innerHTML=`<div class="loading">Compiling report…</div>`;
-      const [conf,z,tick,meta]=await Promise.all([confluence(symbol),zones(symbol,tf),A.ticker24(symbol),A.futuresMeta()]);
+      const [conf,z,tick,meta,ck]=await Promise.all([confluence(symbol),zones(symbol,tf),A.ticker24(symbol),A.futuresMeta(),A.klines(symbol,tf,220)]);
       const fund=meta.find(m=>m.symbol===symbol);
       const verdict=conf.score>=14?"Bullish structure":conf.score<=6?"Bearish structure":"Neutral / mixed";
       const sup=z.zones.find(x=>x.type==="Support"),res=z.zones.find(x=>x.type==="Resistance");
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("Verdict",verdict,"score "+conf.score+"/20")}${kpi("Price",fmt(z.price),pct(+tick.priceChangePercent)+" 24H")}${kpi("Nearest support",sup?fmt(sup.price):"—",sup?("Grade "+sup.grade+" · "+pct(sup.dist)):"")}${kpi("Nearest resistance",res?fmt(res.price):"—",res?("Grade "+res.grade+" · "+pct(res.dist)):"")}${kpi("Funding",fund?(+fund.lastFundingRate*100).toFixed(4)+"%":"—")}</div>
-      <div class="scorebar"><i style="width:${conf.score*5}%"></i></div><div style="height:16px"></div>`+
+      <div class="scorebar"><i style="--score:${Math.max(conf.score,1)};width:${conf.score*5}%"></i></div><div style="height:16px"></div>`+
+        chartWrap("Price ("+esc(tf)+") with nearest graded zones","cr-chart") + `<div style="height:14px"></div>` +
         table(["Timeframe","Sub-score","RSI"],conf.rows.map(r=>`<tr><td><b>${r.tf}</b></td><td>${r.sub} / 4</td><td>${r.rsi.toFixed(1)}</td></tr>`))+
         `<p class="small muted" style="margin-top:12px">Educational summary of public data — not a recommendation to buy or sell.</p>`;
+      drawCandles(el.querySelector("#cr-chart"),ck,[{data:I.ema(I.closes(ck),50),color:"#a78bfa",label:"EMA 50"}],
+        {height:340,hlines:[sup?{value:sup.price,color:"#16c784",label:"Support "+sup.grade+" "+CH.fmtPrice(sup.price)}:null,
+                            res?{value:res.price,color:"#ea3943",label:"Resistance "+res.grade+" "+CH.fmtPrice(res.price)}:null].filter(Boolean)});
     }},
 
   { id:"signals", name:"FFT Signals", tags:["Entry · Stop · Targets"],
@@ -446,7 +432,7 @@
       [["Is this a signal service?","No. It is a structured summary of public analytics for education. You make every decision and carry every risk."],...stdFaq("FFT Signals")]),
     async render(el,{symbol,tf}){
       el.innerHTML=`<div class="loading">Evaluating setup…</div>`;
-      const [conf,z]=await Promise.all([confluence(symbol),zones(symbol,tf)]);
+      const [conf,z,sk]=await Promise.all([confluence(symbol),zones(symbol,tf),A.klines(symbol,tf,220)]);
       const long=conf.score>=13, short=conf.score<=7;
       if(!long&&!short){el.innerHTML=demoNote()+`<div class="panel" style="text-align:center;padding:38px"><h3>No trade right now</h3>
         <p class="muted">Confluence is ${conf.score}/20 — structure does not agree strongly enough on ${esc(symbol)} (${esc(tf)}). Waiting is a position.</p></div>`;return;}
@@ -456,7 +442,12 @@
       const t1=targets[0]?targets[0].price:(long?entry+z.atr*2:entry-z.atr*2);
       const rr=Math.abs(t1-entry)/Math.abs(entry-stop);
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("Direction",long?"Long idea":"Short idea","score "+conf.score+"/20")}${kpi("Entry zone",fmt(entry),"Grade "+entryZone.grade+" · "+esc(entryZone.srcs.join(", ")))}${kpi("Stop",fmt(stop))}${kpi("Target 1",fmt(t1))}${kpi("Reward : risk",rr.toFixed(2)+"R")}</div>
-      <p class="muted small">Plan only — confirm with order flow at the zone, size with the Position Size Calculator, and remember this is educational analytics, not financial advice.</p>`;
+      <p class="muted small">Plan only — confirm with order flow at the zone, size with the Position Size Calculator, and remember this is educational analytics, not financial advice.</p>
+      <div style="height:14px"></div>${chartWrap("Trade plan levels on price","sig-chart")}`;
+      drawCandles(el.querySelector("#sig-chart"),sk,[],{height:340,hlines:[
+        {value:entry,color:"#22d3ee",label:"Entry "+CH.fmtPrice(entry)},
+        {value:stop,color:"#ea3943",label:"Stop "+CH.fmtPrice(stop)},
+        {value:t1,color:"#16c784",label:"Target "+CH.fmtPrice(t1)}]});
     }},
 
   { id:"rsi-checker", name:"RSI Checker", tags:["14 timeframes","EMA table"],
@@ -467,10 +458,16 @@
     async render(el,{symbol}){
       el.innerHTML=`<div class="loading">Checking timeframes…</div>`;
       const tfs=["15m","1h","4h","1d","1w"],rows=[];
+      let rsiSeries=null,rsiTimes=null;
       for(const tf of tfs){const k=await A.klines(symbol,tf,320),c=I.closes(k);
+        if(tf==="1h"){rsiSeries=I.rsi(c,14);rsiTimes=k.map(x=>x.time);}
         rows.push({tf,price:c[c.length-1],rsi:I.rsi(c,14).pop(),e21:I.ema(c,21).pop(),e50:I.ema(c,50).pop(),e100:I.ema(c,100).pop(),e200:I.ema(c,200).pop()});}
-      el.innerHTML=demoNote()+table(["Timeframe","Price","RSI 14","EMA 21","EMA 50","EMA 100","EMA 200"],
+      el.innerHTML=demoNote()+chartWrap("RSI 14 — 1h, with overbought / oversold bands","rc-chart","small")+`<div style="height:14px"></div>`+table(["Timeframe","Price","RSI 14","EMA 21","EMA 50","EMA 100","EMA 200"],
         rows.map(r=>`<tr><td><b>${r.tf}</b></td><td>${fmt(r.price)}</td><td class="${r.rsi>=70?"neg":r.rsi<=30?"pos":""}"><b>${r.rsi.toFixed(1)}</b></td><td class="${cls(r.price-r.e21)}">${fmt(r.e21)}</td><td class="${cls(r.price-r.e50)}">${fmt(r.e50)}</td><td class="${cls(r.price-r.e100)}">${fmt(r.e100)}</td><td class="${cls(r.price-r.e200)}">${fmt(r.e200)}</td></tr>`));
+      if(rsiSeries)drawLines(el.querySelector("#rc-chart"),
+        [{data:rsiSeries.slice(-160),color:"#22d3ee",label:"RSI 14 (1h)",fill:"rgba(34,211,238,.12)"}],
+        {height:210,min:0,max:100,fillFirst:true,times:rsiTimes.slice(-160),yFmt:v=>v.toFixed(0),
+         hlines:[{value:70,color:"#ea3943",label:"70 overbought"},{value:50,color:"#64769a",label:"50"},{value:30,color:"#16c784",label:"30 oversold"}]});
     }},
 
   { id:"cipher-b", name:"Cipher B Checker", tags:["WaveTrend","Money flow"],
@@ -485,12 +482,18 @@
       let lastCross="—";for(let i=n-1;i>0;i--){if(wt.wt1[i-1]<wt.wt2[i-1]&&wt.wt1[i]>=wt.wt2[i]){lastCross="Bullish cross "+(n-1-i)+" bars ago at "+wt.wt1[i].toFixed(1);break;}
         if(wt.wt1[i-1]>wt.wt2[i-1]&&wt.wt1[i]<=wt.wt2[i]){lastCross="Bearish cross "+(n-1-i)+" bars ago at "+wt.wt1[i].toFixed(1);break;}}
       el.innerHTML=demoNote()+`<div class="kpis">${kpi("WaveTrend 1",last1.toFixed(1))}${kpi("WaveTrend 2",last2.toFixed(1))}${kpi("Zone",last1>53?"Overbought":last1<-53?"Oversold":"Neutral")}${kpi("Money flow",wt.mfi[n-1].toFixed(1))}${kpi("Latest cross",lastCross)}</div>
-      <canvas class="chart" id="cb-chart"></canvas>`;
+      ${chartWrap("WaveTrend + money flow — crosses marked","cb-chart","tall")}`;
+      const off=Math.max(0,n-140), dots=[];
+      for(let i=Math.max(1,off);i<n;i++){
+        if(wt.wt1[i-1]<wt.wt2[i-1]&&wt.wt1[i]>=wt.wt2[i])dots.push({i:i-off,up:true});
+        else if(wt.wt1[i-1]>wt.wt2[i-1]&&wt.wt1[i]<=wt.wt2[i])dots.push({i:i-off,up:false});
+      }
       drawLines(el.querySelector("#cb-chart"),[
-        {data:wt.wt1.slice(-140),color:"#22d3ee",label:"WT1"},
+        {data:wt.wt1.slice(-140),color:"#22d3ee",label:"WT1",dots},
         {data:wt.wt2.slice(-140),color:"#f5b544",label:"WT2"},
-        {data:wt.mfi.slice(-140),color:"#22c55e",label:"Money flow"}],
-        {hlines:[{value:53,color:"#ef4444",label:"Overbought"},{value:-53,color:"#22c55e",label:"Oversold"},{value:0,color:"#33506e"}]});
+        {data:wt.mfi.slice(-140),color:"rgba(22,199,132,.75)",label:"Money flow",width:1.2}],
+        {height:420,zero:true,times:k.slice(-140).map(c=>c.time),yFmt:v=>v.toFixed(0),
+         hlines:[{value:53,color:"#ea3943",label:"53 overbought"},{value:-53,color:"#16c784",label:"-53 oversold"}]});
     }}
   ];
 

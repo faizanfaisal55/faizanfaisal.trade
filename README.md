@@ -25,7 +25,11 @@ just publishing this folder (e.g. GitHub Pages) and pointing the domain at it.
 index.html            Page shell, meta/canonical (faizanfaisal.trade), unlock modal
 assets/config.js      ONE place to rebrand: name, short name, domain, referral
                       code, partner name/link, symbol list
-assets/styles.css     Dark terminal theme, responsive layout
+assets/styles.css     v3 premium dark terminal theme (Space Grotesk / Inter /
+                      JetBrains Mono), responsive layout
+assets/charts.js      v3 chart engine: HiDPI candlestick/line/depth charts with
+                      nice-tick axes, time labels, crosshair tooltips, resize
+                      handling, volume subplot, profile side panel, sparklines
 assets/indicators.js  Pure indicator math (EMA, RSI, OBV, VWAP, ATR, volume
                       profile, Fibonacci swings, WaveTrend, position sizing)
 assets/api.js         Binance public API layer + OKX fallback + demo data
@@ -54,7 +58,19 @@ Footprint Chart, Volume Profile, TPO Chart, RSI Screener, Futures Screener,
 Trend Screener, Confluence Zones, Anchored VWAP, Fibonacci Levels, Coin
 Report, FFT Signals, RSI Checker, Cipher B Checker.
 
-## What is real vs approximated (v2, browser-only)
+## v3 (design + chart correctness overhaul)
+
+Premium dark redesign (typography, hero live-depth panel with KPI strip,
+icon tool cards, section rhythm, animations, responsive) and a full chart
+audit: every graph now goes through `assets/charts.js` — correct price/time
+axes with nice ticks, small-coin price precision, right-aligned overlays,
+volume subplot, volume profile drawn on the candle price scale, labeled
+zone/Fibonacci/VWAP/entry-stop-target lines, CVD zero line + time axis,
+Cipher B cross dots, RSI bands, depth bars + cumulative curve with hover
+inspection, sparklines/meters in screeners. Chart math is unit-tested
+(`tests/charts.test.js`, 40 tests).
+
+## What is real vs approximated (browser-only)
 
 Real, live from public APIs when reachable: klines, order-book depth,
 recent trades and 24h tickers (Binance first, automatic OKX fallback when
@@ -114,6 +130,7 @@ Approximations, labeled inside each tool's guide:
 ```bash
 node tests/indicators.test.js   # 20 indicator tests
 node tests/sectors.test.js      # sector mapping + cap-weight tests
+node tests/charts.test.js       # 40 chart scaling/axis/geometry tests
 for f in assets/*.js; do node --check "$f"; done
 ```
 
