@@ -35,19 +35,28 @@
 </div></footer>
 
 <div class="modal-back" id="unlock-modal"><div class="modal">
-  <h3>Unlock all 17 tools — free</h3>
-  <p id="modal-text">Create your account with our partner exchange using the referral code, then enter your exchange UID here. We never ask for your password, API keys or funds — only the UID.</p>
-  <label>Partner exchange UID</label>
-  <input type="text" id="uid-input" placeholder="e.g. 123456789" autocomplete="off">
-  <button class="btn" id="uid-submit" style="width:100%">Unlock with UID</button>
+  <h3 id="modal-title">Unlock all 17 tools — free</h3>
+  <p id="modal-text">Create your account with our partner exchange using the referral code, then sign up here with your email and exchange UID. We never ask for your exchange password, API keys or funds — only the UID.</p>
+  <div style="display:flex;gap:8px;margin:14px 0">
+    <button class="btn small" id="tab-signup" style="flex:1">Sign up</button>
+    <button class="btn ghost small" id="tab-login" style="flex:1">Log in</button>
+  </div>
+  <label>Email</label>
+  <input type="email" id="email-input" placeholder="you@example.com" autocomplete="email" style="width:100%;margin:6px 0 12px">
+  <label id="uid-label">Partner exchange UID</label>
+  <input type="text" id="uid-input" placeholder="e.g. 123456789" autocomplete="off" style="width:100%;margin:6px 0 12px">
+  <button class="btn" id="uid-submit" style="width:100%">Create account & unlock</button>
   <button class="btn ghost" id="demo-unlock" style="width:100%;margin-top:10px">Demo unlock (test everything)</button>
   <button class="btn ghost" id="modal-close" style="width:100%;margin-top:10px">Close</button>
   <p class="small" id="modal-msg" style="margin-top:10px"></p>
+  <p class="small muted" style="margin-top:6px">Browser-only account: your session is stored on this device. Referral UID verification against the partner program is not active yet.</p>
 </div></div>
 
 <script src="assets/config.js"></script>
 <script src="assets/indicators.js"></script>
 <script src="assets/api.js"></script>
+<script src="assets/sectors-data.js"></script>
+<script src="assets/exchanges.js"></script>
 <script src="assets/tools.js"></script>
 <script src="assets/app.js"></script>
 </body>

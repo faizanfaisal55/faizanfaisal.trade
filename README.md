@@ -1,6 +1,6 @@
 # Faizan Faisal Trades (FFT) — Crypto Order Flow Terminal
 
-Domain (planned, not yet registered/deployed): **faizanfaisal.trade**
+Domain (planned, not yet registered): **faizanfaisal.trade** · Live preview: https://faizanfaisal55.github.io/faizanfaisal.trade/
 
 A static, no-build-step website: a homepage plus 17 in-browser crypto analytics
 tools modeled functionally on modern order-flow terminals, with original
@@ -28,10 +28,13 @@ assets/config.js      ONE place to rebrand: name, short name, domain, referral
 assets/styles.css     Dark terminal theme, responsive layout
 assets/indicators.js  Pure indicator math (EMA, RSI, OBV, VWAP, ATR, volume
                       profile, Fibonacci swings, WaveTrend, position sizing)
-assets/api.js         Binance public API layer + labeled demo-data fallback
+assets/api.js         Binance public API layer + OKX fallback + demo data
+assets/sectors-data.js  25-sector / 471-coin mapping with rough cap weights
+assets/exchanges.js   Aggregated depth (7 venues), whale prints, liquidation WS
 assets/tools.js       The 17 tools (renderers + original guide/FAQ per tool)
-assets/app.js         Hash router (#/ home, #/tool/<id>), homepage, lock/unlock
-tests/indicators.test.js  Node tests for the indicator math
+assets/app.js         Hash router (#/ home, #/tool/<id>), homepage, auth/unlock
+.github/workflows/pages.yml  GitHub Pages deploy on push to main
+tests/                Node tests: indicator math + sector mapping
 ```
 
 ## Changing branding / referral
@@ -45,13 +48,13 @@ modal text and titles update automatically. (The static `<title>`/canonical in
 
 Free, no signup: **Sector Screener, Confluence Dashboard, Position Size
 Calculator**.
-Free-account gated in the UI (lock overlay + UID modal + local "demo unlock"
-stored in `localStorage`, so everything can be tested): Order Flow, Advanced
+Free-account gated in the UI (signup/login modal with email + partner UID,
+validation, `localStorage` session, plus a local "demo unlock" for testing): Order Flow, Advanced
 Footprint Chart, Volume Profile, TPO Chart, RSI Screener, Futures Screener,
 Trend Screener, Confluence Zones, Anchored VWAP, Fibonacci Levels, Coin
 Report, FFT Signals, RSI Checker, Cipher B Checker.
 
-## What is real vs approximated (phase 1)
+## What is real vs approximated (v2, browser-only)
 
 Real, live from public APIs when reachable: klines, order-book depth,
 recent trades and 24h tickers (Binance first, automatic OKX fallback when
@@ -64,12 +67,20 @@ Indicators are computed in-browser from that data with standard formulas.
 
 Approximations, labeled inside each tool's guide:
 
-- **Order Flow** reads one venue's book (not yet aggregated across exchanges);
+- **Order Flow** aggregates depth from up to 7 venues (Binance, Bybit, OKX,
+  Bitget, Gate, HTX, Coinbase) queried from the browser; venues that are
+  region-blocked/CORS-blocked show as unavailable in the venue strip. Whale
+  prints come from recent public trades; liquidations stream from the Binance
+  futures force-order websocket when reachable, else the panel says so.
   CVD is computed from the most recent 500 public trades.
-- **Footprint** is built from the recent public-trade window, not a recorded
-  historical archive; no liquidity-heatmap history.
-- **Sector Screener** maps major coins into 8 sectors (full 1,000+ coin map is
-  phase 2); rolling 1H/4H/24H uses medians.
+- **Footprint** is rebuilt from public aggregated-trade archives for the last
+  several candles on the selected timeframe. The liquidity heatmap records
+  aggregated depth snapshots while the page is open (labeled live recording);
+  pre-open depth history is not published by exchanges.
+- **Sector Screener** maps 471 coins into 25 sectors with rough cap weights;
+  median and cap-weighted (20% per-coin cap) rolling 1H/4H/24H. Rolling 1H/4H
+  is sampled from the 140 most liquid mapped coins to respect public API
+  limits; 24H covers every live member. Mapping/weights are approximate.
 - **Volume Profile** spreads each candle's volume across the bins it spans.
 - **TPO** uses hourly letters from public candles (simplified profile).
 - **Anchored VWAP** anchors are fixed lookbacks approximating period starts.
@@ -77,27 +88,32 @@ Approximations, labeled inside each tool's guide:
   Fibonacci, EMAs, VWAP, round numbers) with ATR tolerance.
 - **Cipher B** is an independent WaveTrend implementation from the standard
   public formula.
-- **Unlock** is local only: any UID (or demo unlock) opens the tools.
-  Real referral verification needs a backend.
+- **Accounts/unlock** are browser-only: signup/login (email + UID) is stored
+  in `localStorage` on the device. Partner name/link/code in `config.js` are
+  PLACEHOLDERS; real referral UID verification needs the partner affiliate
+  API + a backend (phase 3). The site states this in the modal and partner
+  section — it does not claim verification it cannot do.
 - If APIs are unreachable (offline, CORS, regional block), every tool falls
   back to a deterministic, clearly-labeled **demo dataset** instead of breaking.
 
-## Phase-2 backend needs
+## Phase-3 backend needs
 
-- Aggregated order-book depth across ~7 exchanges (websocket collectors +
-  relay for regions where exchanges are blocked).
-- Liquidation and whale-print streams; recorded trade archive for historical
-  footprint/heatmap backfill.
-- Full sector/coin mapping (1,000+ coins) and cached screener snapshots.
+- Websocket collectors + relay for regions where exchanges are blocked, so
+  aggregated depth/liquidations are complete everywhere (browser-only v2
+  depends on each visitor's region/CORS).
+- Recorded trade/depth archive for deep historical footprint and heatmap
+  backfill beyond the public archive window.
+- Larger sector/coin mapping (1,000+ coins) and cached screener snapshots.
 - Real accounts + partner referral/UID verification against the exchange's
-  affiliate API; alerts.
-- Hosting, domain registration (faizanfaisal.trade), TLS, analytics, legal
-  pages (terms/privacy/risk) before public launch.
+  affiliate API; alerts; email verification/password reset.
+- Custom domain registration (faizanfaisal.trade) + DNS to GitHub Pages,
+  analytics, legal pages (terms/privacy/risk) before public launch.
 
 ## Tests
 
 ```bash
-node tests/indicators.test.js
+node tests/indicators.test.js   # 20 indicator tests
+node tests/sectors.test.js      # sector mapping + cap-weight tests
 for f in assets/*.js; do node --check "$f"; done
 ```
 

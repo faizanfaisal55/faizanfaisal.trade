@@ -135,6 +135,17 @@
     catch (e) { setDemo(true); return 12000 + seedRand(symbol)() * 90000; }
   }
 
-  window.FFT_API = { klines, depth, aggTrades, ticker24, allTickers24, futuresMeta, openInterest,
+  async function aggTradesRange(symbol, startTime, endTime, limit = 1000) {
+    try {
+      const d = await getJson(`${SPOT}/aggTrades?symbol=${symbol}&startTime=${startTime}&endTime=${endTime}&limit=${limit}`);
+      setDemo(false);
+      return d.map(t => ({ price: +t.p, qty: +t.q, time: t.T, isBuyerMaker: t.m }));
+    } catch (e) {
+      try { const t2 = await okxTrades(symbol, limit); setDemo(false); return t2.filter(t => t.time >= startTime && t.time <= endTime); }
+      catch (e2) { setDemo(true); return demoTrades(symbol, limit).filter(t => t.time >= startTime - 3600e3); }
+    }
+  }
+
+  window.FFT_API = { klines, depth, aggTrades, aggTradesRange, ticker24, allTickers24, futuresMeta, openInterest,
     isDemo: () => demoMode, onDemoChange: f => listeners.push(f), BASE };
 })();

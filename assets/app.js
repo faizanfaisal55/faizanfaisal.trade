@@ -17,22 +17,59 @@
   document.getElementById("modal-text").textContent =
     `Open an account with ${CFG.partnerName} using referral code ${CFG.referralCode}, then enter your exchange UID here. We never ask for your password, API keys or funds — only the UID.`;
 
-  const unlocked = () => localStorage.getItem("fft_unlocked") === "1";
+  const session = () => { try { return JSON.parse(localStorage.getItem("fft_session") || "null"); } catch (e) { return null; } };
+  const unlocked = () => localStorage.getItem("fft_unlocked") === "1" || !!session();
   const modal = document.getElementById("unlock-modal");
   const openModal = () => modal.classList.add("show");
   const closeModal = () => modal.classList.remove("show");
   document.getElementById("modal-close").onclick = closeModal;
   modal.addEventListener("click", e => { if (e.target === modal) closeModal(); });
-  document.getElementById("demo-unlock").onclick = () => { localStorage.setItem("fft_unlocked", "1"); closeModal(); route(); };
+  let authMode = "signup";
+  const setAuthMode = m => {
+    authMode = m;
+    document.getElementById("tab-signup").className = "btn small" + (m === "signup" ? "" : " ghost");
+    document.getElementById("tab-login").className = "btn small" + (m === "login" ? "" : " ghost");
+    document.getElementById("uid-submit").textContent = m === "signup" ? "Create account & unlock" : "Log in & unlock";
+    document.getElementById("modal-title").textContent = m === "signup" ? "Unlock all 17 tools — free" : "Welcome back";
+  };
+  document.getElementById("tab-signup").onclick = () => setAuthMode("signup");
+  document.getElementById("tab-login").onclick = () => setAuthMode("login");
+  const navCta = document.getElementById("nav-cta");
+  const refreshNav = () => {
+    const s = session();
+    navCta.textContent = s ? ("Account: " + s.email.split("@")[0] + " (log out)") : (unlocked() ? "Enter terminal" : "Sign up free");
+  };
+  document.getElementById("demo-unlock").onclick = () => { localStorage.setItem("fft_unlocked", "1"); closeModal(); refreshNav(); route(); };
   document.getElementById("uid-submit").onclick = () => {
+    const email = document.getElementById("email-input").value.trim().toLowerCase();
     const uid = document.getElementById("uid-input").value.trim();
     const msg = document.getElementById("modal-msg");
-    if (!/^[A-Za-z0-9-]{4,}$/.test(uid)) { msg.textContent = "Please enter a valid UID (at least 4 characters)."; return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { msg.textContent = "Please enter a valid email address."; return; }
+    if (!/^[A-Za-z0-9-]{4,32}$/.test(uid)) { msg.textContent = "Please enter a valid " + CFG.partnerName + " UID (4–32 letters/numbers)."; return; }
+    const users = JSON.parse(localStorage.getItem("fft_users") || "{}");
+    if (authMode === "login") {
+      if (!users[email]) { msg.textContent = "No account found for this email on this device — sign up first."; return; }
+      if (users[email].uid !== uid) { msg.textContent = "That UID does not match this account."; return; }
+    } else {
+      if (users[email] && users[email].uid !== uid) { msg.textContent = "This email is already registered with a different UID — log in instead."; return; }
+      users[email] = { uid, createdAt: users[email] ? users[email].createdAt : Date.now() };
+      localStorage.setItem("fft_users", JSON.stringify(users));
+    }
+    localStorage.setItem("fft_session", JSON.stringify({ email, uid, ts: Date.now() }));
     localStorage.setItem("fft_unlocked", "1"); localStorage.setItem("fft_uid", uid);
-    msg.textContent = "UID saved. Note: real referral verification is a phase-2 backend feature — this demo unlocks locally.";
-    setTimeout(() => { closeModal(); route(); }, 700);
+    msg.textContent = (authMode === "signup" ? "Account created" : "Logged in") + " — all 17 tools unlocked on this device. Note: partner UID verification is not active yet (placeholder referral program).";
+    refreshNav();
+    setTimeout(() => { closeModal(); route(); }, 800);
   };
-  document.getElementById("nav-cta").onclick = () => { location.hash = "#/tool/sector-screener"; };
+  navCta.onclick = () => {
+    if (session()) {
+      localStorage.removeItem("fft_session"); localStorage.removeItem("fft_unlocked");
+      refreshNav(); route(); return;
+    }
+    if (unlocked()) { location.hash = "#/tool/sector-screener"; return; }
+    openModal();
+  };
+  refreshNav();
 
   const toolCard = t => `<div class="card">
     <div><span class="pill ${t.free ? "free" : "gated"}">${t.free ? "Free · no signup" : "Free account"}</span></div>
@@ -50,8 +87,8 @@
       <a class="btn ghost" href="#tools" style="margin-left:10px">Browse all tools</a>
       <div class="stats">
         <div class="stat"><b>17</b><span>Trading tools</span></div>
-        <div class="stat"><b>7</b><span>Exchanges in the roadmap*</span></div>
-        <div class="stat"><b>1,000+</b><span>Coins in the full map*</span></div>
+        <div class="stat"><b>7</b><span>Exchanges in aggregated depth*</span></div>
+        <div class="stat"><b id="stat-coins">400+</b><span>Coins mapped in 25 sectors</span></div>
         <div class="stat"><b>$0</b><span>Price — no card, no trial</span></div>
       </div>
       <div class="panel">
@@ -69,7 +106,7 @@
     </div></section>
 
     <section id="partner"><div class="wrap"><div class="panel">
-      <span class="pill gated">Official exchange partner</span>
+      <span class="pill gated">Exchange partner</span>
       <h2 style="margin-top:12px">${esc(CFG.shortName)} × ${esc(CFG.partnerName)}</h2>
       <p class="lead">Open your ${esc(CFG.partnerName)} account through our link with code <b>${esc(CFG.referralCode)}</b>, enter your UID when you sign up, and all 17 tools are yours, free.</p>
       <div class="steps">
@@ -78,7 +115,7 @@
         <div class="card step"><div class="num">3</div><h3>Unlock the terminal</h3><p>Enter the UID here and every tool opens.</p></div>
       </div>
       <p style="margin:18px 0"><button class="btn" id="partner-unlock">Unlock with UID</button></p>
-      <p class="small muted">${esc(CFG.shortName)} never asks for your exchange password, API keys or funds. Only your UID. Partner details are placeholders until the referral program is finalized.</p>
+      <p class="small muted">${esc(CFG.shortName)} never asks for your exchange password, API keys or funds. Only your UID. Partner name, referral link and code are placeholders in the site config until the referral program is finalized; UID verification is not active yet.</p>
     </div></div></section>
 
     <section><div class="wrap">
@@ -86,7 +123,7 @@
       <h2 style="margin-top:12px">See where size is resting, not where a line guesses it is</h2>
       <p class="lead">The Order Flow tool puts the depth ladder, cumulative delta, bar stats and whale-sized prints on one screen, so you read the auction instead of guessing it.</p>
       <div class="grid">
-        ${[["Session volume profiles","Daily, weekly and monthly profiles with naked POCs."],["Bar stats","Volume, delta and delta % under every candle."],["CVD & divergence","Cumulative delta tracked against price."],["Depth ladder","Resting bids and asks level by level."],["Footprint rows","Bid × ask traded at every price."],["Liquidation context","Where leveraged positions are forced out (phase 2 stream)."]].map(x => `<div class="card"><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join("")}
+        ${[["Session volume profiles","Daily, weekly and monthly profiles with naked POCs."],["Bar stats","Volume, delta and delta % under every candle."],["CVD & divergence","Cumulative delta tracked against price."],["Depth ladder","Resting bids and asks level by level."],["Footprint rows","Bid × ask traded at every price."],["Liquidations & whales","Forced-close prints and whale-sized trades, streamed live where the venue allows."]].map(x => `<div class="card"><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join("")}
       </div>
     </div></section>
 
@@ -115,9 +152,9 @@
     <section><div class="wrap">
       <span class="pill">Methodology</span>
       <h2 style="margin-top:12px">Numbers checked against raw exchange data</h2>
-      <p class="lead">An indicator that is slightly off is worse than none. Our approach: standard published formulas, closed-candle reads where repainting would mislead, EMAs seeded the conventional way, and every approximation labeled inside its tool guide. Where phase 1 simplifies — a single-venue book instead of an aggregated one, a live footprint window instead of deep history — the tool says so plainly instead of dressing it up.</p>
+      <p class="lead">An indicator that is slightly off is worse than none. Our approach: standard published formulas, closed-candle reads where repainting would mislead, EMAs seeded the conventional way, and every approximation labeled inside its tool guide. Where the browser-only build simplifies — venues that block your region drop out of the aggregated book, footprint history is rebuilt from public trade archives rather than a recorded tape — the tool says so plainly instead of dressing it up.</p>
       <div class="grid">
-        ${[["Public data only","Every tool reads public exchange endpoints. No keys, no custody, no order placement."],["No repainting tricks","Momentum reads use the latest available candle and say so; scores do not rewrite history."],["Labeled approximations","Simplified calculations are disclosed in each guide, with the phase-2 upgrade path."]].map(x => `<div class="card"><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join("")}
+        ${[["Public data only","Every tool reads public exchange endpoints. No keys, no custody, no order placement."],["No repainting tricks","Momentum reads use the latest available candle and say so; scores do not rewrite history."],["Labeled approximations","Simplified calculations are disclosed in each guide, with the backend upgrade path."]].map(x => `<div class="card"><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join("")}
       </div>
     </div></section>
 
@@ -149,12 +186,14 @@
         [`What is ${CFG.name}?`, "A browser-based crypto trading terminal with 17 tools: order flow, footprint charts, volume profile, TPO, anchored VWAPs, Fibonacci levels, confluence zones, screeners, a coin report, a confluence dashboard, structured trade ideas and a position size calculator. Nothing to install."],
         ["Is it free?", `Yes. The Sector Screener, Confluence Dashboard and Position Size Calculator open with no signup. The other 14 tools need a free account via our partner-exchange referral (code ${CFG.referralCode}) and your UID. No paid plan, no card.`],
         ["Do the tools place trades or need API keys?", "No. Every tool reads public market data only. Nothing places orders and you never enter exchange API keys."],
-        ["Where does the data come from?", "Public exchange APIs (Binance first, with an automatic OKX fallback where Binance is region-blocked; more venues in the aggregated phase-2 backend). If data is unreachable from your browser, tools show clearly-labeled demo data instead of breaking."],
+        ["Where does the data come from?", "Public exchange APIs: aggregated depth tries Binance, Bybit, OKX, Bitget, Gate, HTX and Coinbase and shows which venues answered; candles fall back automatically where a venue is region-blocked. If data is unreachable from your browser, tools show clearly-labeled demo data instead of breaking."],
         ["Is this financial advice or a signal service?", "No. It is educational analytics and decision support. Scores, levels and trade ideas are not recommendations to buy or sell. Crypto and leveraged trading carry a high risk of loss."]
       ].map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}
-      <p class="small muted">* Roadmap figures: aggregated multi-exchange depth and the full coin map arrive with the phase-2 backend.</p>
+      <p class="small muted">* Aggregated depth queries seven venues from your browser; venues that are region-blocked or offline are shown as unavailable inside the Order Flow tool rather than silently faked.</p>
     </div></section>`;
     document.getElementById("partner-unlock").onclick = openModal;
+    const sc = document.getElementById("stat-coins");
+    if (sc && window.FFT_SECTORS) sc.textContent = window.FFT_SECTORS.reduce((a, x) => a + x.coins.length, 0) + "+";
     heroDepth();
     refreshTimer = setInterval(heroDepth, 15000);
   }
@@ -241,6 +280,8 @@
 
   function route() {
     if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+    if (window.__fftHeatTimer) { clearInterval(window.__fftHeatTimer); window.__fftHeatTimer = null; }
+    if (window.__fftLiqClose) { try { window.__fftLiqClose(); } catch (e) {} window.__fftLiqClose = null; }
     const hash = location.hash || "#/";
     const m = hash.match(/^#\/tool\/([\w-]+)/);
     if (m) { const tool = TOOLS.find(t => t.id === m[1]); if (tool) return toolPage(tool); }

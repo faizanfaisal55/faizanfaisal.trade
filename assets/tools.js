@@ -96,45 +96,55 @@
     return { price, atr, klines: k, zones: merged.map(m => ({ ...m, grade: m.srcs.length >= 3 ? "A" : m.srcs.length === 2 ? "B" : "C",
       type: m.price >= price ? "Resistance" : "Support", dist: (m.price / price - 1) * 100 })).sort((a, b) => Math.abs(a.dist) - Math.abs(b.dist)) };
   }
-  const SECTORS = {
-    "Layer 1": ["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","ADAUSDT","AVAXUSDT","NEARUSDT","SUIUSDT","APTUSDT","ATOMUSDT"],
-    "Layer 2": ["ARBUSDT","OPUSDT","MATICUSDT","STRKUSDT","IMXUSDT"],
-    "DeFi": ["UNIUSDT","AAVEUSDT","LINKUSDT","MKRUSDT","LDOUSDT","PENDLEUSDT","ONDOUSDT"],
-    "Memes": ["DOGEUSDT","PEPEUSDT","WIFUSDT","SHIBUSDT","BONKUSDT","FLOKIUSDT"],
-    "AI": ["TAOUSDT","RENDERUSDT","FETUSDT","AGIXUSDT","WLDUSDT"],
-    "Payments": ["XRPUSDT","LTCUSDT","XLMUSDT","TRXUSDT"],
-    "Gaming": ["SANDUSDT","MANAUSDT","AXSUSDT","GALAUSDT"],
-    "Exchange": ["BNBUSDT","OKBUSDT","KCSUSDT"]
-  };
   const GUIDE = (intro, bullets, faqs) => ({ intro, bullets, faqs });
   const stdFaq = name => [[`Does the ${name} place trades?`, "No. Every FFT tool only reads public market data. Nothing connects to your exchange account and no orders are ever placed."],
     ["Is this financial advice?", "No. It is educational analytics and decision support. Crypto and leveraged trading carry a high risk of loss; decisions stay with you."]];
 
   const TOOLS = [
-  { id:"sector-screener", name:"Sector Screener", free:true, tags:["Rotation","8 sectors"], noSymbol:true,
-    desc:"See which crypto narrative money is rotating into, ranked by true rolling 1H, 4H and 24H change.",
-    guide:GUIDE("Coins that share a story tend to move together. This screener groups major coins into sectors and ranks each sector by the median rolling change of its members, so one pumping coin cannot fake a whole sector.",
-      ["A sector leading on both 1H and 24H has the strongest momentum.","Climbing the 1H ranking while still low on the day usually means fresh money rotating in.","After finding the sector, drill into its leading coins and check them with order-flow tools."],
-      [["Is the 1H change measured from the top of the hour?","No. It is a rolling change versus the price 60 minutes ago, taken from 1-hour candles."],...stdFaq("Sector Screener")]),
+  { id:"sector-screener", name:"Sector Screener", free:true, tags:["Rotation","25 sectors"], noSymbol:true,
+    desc:"See which crypto narrative money is rotating into, ranked by true rolling 1H, 4H and 24H change across 25 sectors.",
+    guide:GUIDE("Coins that share a story tend to move together. This screener maps several hundred coins into 25 sectors and ranks each sector two ways: median member change (one pumping coin cannot fake a sector) and cap-weighted change with a 20% cap per coin (where the money actually is).",
+      ["A sector leading on both 1H and 24H has the strongest momentum.","Climbing the 1H ranking while still low on the day usually means fresh money rotating in.","Median and cap-weighted disagreeing usually means one large coin is dragging the sector.","After finding the sector, drill into its leading coins and check them with order-flow tools."],
+      [["Is the 1H change measured from the top of the hour?","No. It is a rolling change versus the price 60 minutes ago, taken from 1-hour candles."],["How many coins are mapped?","Several hundred coins across 25 sectors; the table shows how many members had live data in this scan. Rolling 1H/4H is sampled from the most liquid members to stay within public API limits."],...stdFaq("Sector Screener")]),
     async render(el){
-      el.innerHTML = `<div class="loading">Scanning sectors…</div>`;
+      el.innerHTML = `<div class="loading">Scanning 25 sectors…</div>`;
+      const sectorData = window.FFT_SECTORS || [];
       const tickers = await A.allTickers24(); const tmap = Object.fromEntries(tickers.map(t=>[t.symbol,t]));
-      const symbols = [...new Set(Object.values(SECTORS).flat())].filter(s=>tmap[s]);
+      const mapped = sectorData.flatMap(sec=>sec.coins.map(c=>({sec:sec.name,sym:c.s+"USDT",base:c.s,w:c.w}))).filter(x=>tmap[x.sym]);
+      const sampled = [...mapped].sort((a,b)=>(+tmap[b.sym].quoteVolume||0)-(+tmap[a.sym].quoteVolume||0)).slice(0,140);
       const changes = {};
-      await Promise.allSettled(symbols.map(async s=>{
-        const k = await A.klines(s,"1h",6); const c=I.closes(k), last=c[c.length-1];
-        changes[s]={h1:(last/c[c.length-2]-1)*100, h4:(last/c[Math.max(0,c.length-5)]-1)*100, h24:+tmap[s].priceChangePercent, price:last};
-      }));
-      const median=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[Math.floor(s.length/2)]:0;};
-      const rows = Object.entries(SECTORS).map(([name,coins])=>{
-        const have=coins.filter(c=>changes[c]);
-        return {name, coins:have, h1:median(have.map(c=>changes[c].h1)), h4:median(have.map(c=>changes[c].h4)), h24:median(have.map(c=>changes[c].h24))};
-      }).sort((a,b)=>b.h1-a.h1);
-      el.innerHTML = demoNote() + `<div class="kpis">${kpi("Leading sector (1H)",esc(rows[0].name),pct(rows[0].h1))}${kpi("Lagging sector (1H)",esc(rows[rows.length-1].name),pct(rows[rows.length-1].h1))}${kpi("Coins mapped",symbols.length,"major USDT pairs")}${kpi("Method","Median","per sector, rolling")}</div>` +
-        table(["Sector","1H","4H","24H","Coins","Top coin (24H)"],
-          rows.map(r=>{const top=[...r.coins].sort((a,b)=>changes[b].h24-changes[a].h24)[0];
-            return `<tr><td><b>${esc(r.name)}</b></td><td class="${cls(r.h1)}">${pct(r.h1)}</td><td class="${cls(r.h4)}">${pct(r.h4)}</td><td class="${cls(r.h24)}">${pct(r.h24)}</td><td>${r.coins.length}</td><td>${top?esc(top.replace("USDT",""))+" "+pct(changes[top].h24):"—"}</td></tr>`;})) +
-        `<p class="small muted" style="margin-top:10px">Phase-1 mapping covers major coins per sector; a full 1,000+ coin map is a phase-2 data task.</p>`;
+      for (let i=0;i<sampled.length;i+=28){
+        await Promise.allSettled(sampled.slice(i,i+28).map(async x=>{
+          const k = await A.klines(x.sym,"1h",6); const c=I.closes(k), last=c[c.length-1];
+          changes[x.sym]={h1:(last/c[c.length-2]-1)*100, h4:(last/c[Math.max(0,c.length-5)]-1)*100};
+        }));
+      }
+      const median=a=>{const v=[...a].sort((x,y)=>x-y);return v.length?v[Math.floor(v.length/2)]:0;};
+      const capW=(items,key)=>{ if(!items.length)return 0;
+        let ws=items.map(x=>x.w); const cap=0.20;
+        for(let iter=0;iter<20;iter++){const tot=ws.reduce((a,w)=>a+w,0)||1; ws=ws.map(w=>w/tot);
+          const over=ws.map((w,i)=>w>cap?i:-1).filter(i=>i>=0); if(!over.length)break;
+          let excess=0; for(const i of over){excess+=ws[i]-cap;ws[i]=cap;}
+          const under=ws.map((w,i)=>w<cap?i:-1).filter(i=>i>=0); if(!under.length)break;
+          const underTot=under.reduce((a,i)=>a+ws[i],0)||1;
+          for(const i of under)ws[i]+=excess*(ws[i]/underTot); }
+        const tot=ws.reduce((a,w)=>a+w,0)||1;
+        return items.reduce((a,x,i)=>a+(ws[i]/tot)*x[key],0); };
+      const rows = sectorData.map(sec=>{
+        const members = sec.coins.map(c=>({base:c.s,sym:c.s+"USDT",w:c.w}))
+          .filter(m=>tmap[m.sym])
+          .map(m=>({...m,h24:+tmap[m.sym].priceChangePercent,h1:changes[m.sym]?changes[m.sym].h1:null,h4:changes[m.sym]?changes[m.sym].h4:null}));
+        const withH1 = members.filter(m=>m.h1!==null);
+        return {name:sec.name,members,withH1,
+          h1:median(withH1.map(m=>m.h1)),h4:median(withH1.map(m=>m.h4)),h24:median(members.map(m=>m.h24)),
+          cw1:capW(withH1,"h1"),cw24:capW(members,"h24")};
+      }).filter(r=>r.members.length).sort((a,b)=>b.h1-a.h1);
+      const totalMapped = sectorData.reduce((a,x)=>a+x.coins.length,0);
+      el.innerHTML = demoNote() + `<div class="kpis">${kpi("Leading sector (1H median)",esc(rows[0].name),pct(rows[0].h1))}${kpi("Lagging sector (1H)",esc(rows[rows.length-1].name),pct(rows[rows.length-1].h1))}${kpi("Coins mapped",totalMapped+" ("+mapped.length+" live)","25 sectors")}${kpi("Method","Median + cap-weighted","20% cap per coin")}</div>` +
+        table(["Sector","1H median","1H cap-wtd","4H median","24H median","24H cap-wtd","Coins live","Top coin (24H)"],
+          rows.map(r=>{const top=[...r.members].sort((a,b)=>b.h24-a.h24)[0];
+            return `<tr><td><b>${esc(r.name)}</b></td><td class="${cls(r.h1)}">${pct(r.h1)}</td><td class="${cls(r.cw1)}">${pct(r.cw1)}</td><td class="${cls(r.h4)}">${pct(r.h4)}</td><td class="${cls(r.h24)}">${pct(r.h24)}</td><td class="${cls(r.cw24)}">${pct(r.cw24)}</td><td>${r.members.length}</td><td>${top?esc(top.base)+" "+pct(top.h24):"—"}</td></tr>`;})) +
+        `<p class="small muted" style="margin-top:10px">Mapping is hand-maintained and approximate; weights are rough relative sizes. Rolling 1H/4H sampled from the ${sampled.length} most liquid mapped coins; 24H uses every live member.</p>`;
     }},
 
   { id:"confluence-dashboard", name:"Confluence Dashboard", free:true, tags:["5 timeframes","20 signals"],
@@ -170,40 +180,113 @@
       el.querySelector("#ps-go").onclick=calc; calc();
     }},
 
-  { id:"order-flow", name:"Order Flow", tags:["Depth ladder","CVD","Bar stats"],
-    desc:"Resting liquidity, cumulative delta and per-candle volume stats on one screen.",
-    guide:GUIDE("Price tells you what happened; order flow hints at who pushed it. The ladder shows size resting at each level, CVD tracks aggressive buying versus selling, and bar stats split each candle's volume into delta.",
-      ["Large resting walls can slow price — until they are pulled or eaten.","CVD rising with price confirms buyers; CVD diverging warns the move may be thin.","Phase 1 reads one venue's public book; aggregated multi-exchange depth is a phase-2 backend feature."],
-      [["Where does the data come from?","The exchange's public order-book and trade endpoints. No account or API key is involved."],...stdFaq("Order Flow")]),
+  { id:"order-flow", name:"Order Flow", tags:["Aggregated depth","CVD","Whales","Liquidations"],
+    desc:"Resting liquidity aggregated across venues, cumulative delta, whale prints and liquidations on one screen.",
+    guide:GUIDE("Price tells you what happened; order flow hints at who pushed it. The ladder aggregates resting size from up to seven venues, CVD tracks aggressive buying versus selling, whale prints flag outsized trades, and the liquidation feed shows forced closes as they happen.",
+      ["Large resting walls can slow price — until they are pulled or eaten.","CVD rising with price confirms buyers; CVD diverging warns the move may be thin.","Venues that are region-blocked or offline are listed as unavailable instead of being silently faked.","A burst of liquidations into a level often marks exhaustion — or the start of a cascade."],
+      [["Where does the data come from?","Public order-book, trade and liquidation endpoints of Binance, Bybit, OKX, Bitget, Gate, HTX and Coinbase, queried from your browser. No account or API key is involved."],["Why is a venue missing?","Some venues block certain regions or browser requests. The venue strip shows exactly which books are included in the aggregate."],...stdFaq("Order Flow")]),
     async render(el,{symbol,tf}){
-      el.innerHTML=`<div class="loading">Loading order flow…</div>`;
-      const [d,trades,k]=await Promise.all([A.depth(symbol,30),A.aggTrades(symbol,500),A.klines(symbol,tf,120)]);
+      el.innerHTML=`<div class="loading">Loading aggregated order flow…</div>`;
+      const X = window.FFT_EXCHANGES;
+      const [agg,trades,k,whales] = await Promise.all([
+        X ? X.aggregatedDepth(symbol) : A.depth(symbol,30).then(d=>({venues:[{venue:"Binance/OKX",ok:true}],bids:d.bids,asks:d.asks})),
+        A.aggTrades(symbol,500), A.klines(symbol,tf,120),
+        X ? X.whaleTrades(symbol,100000) : Promise.resolve([])
+      ]);
+      const d = {bids:agg.bids.slice(0,30),asks:agg.asks.slice(0,30)};
       let cvd=0; const cvdSeries=trades.map(t=>{cvd+=(t.isBuyerMaker?-1:1)*t.qty*t.price;return cvd;});
       const bidVol=d.bids.reduce((a,x)=>a+x[1],0), askVol=d.asks.reduce((a,x)=>a+x[1],0);
-      const maxQ=Math.max(...d.bids.map(x=>x[1]),...d.asks.map(x=>x[1]));
-      const ladder=[...d.asks.slice(0,12).reverse().map(x=>({...{p:x[0],q:x[1]},side:"ask"})),...d.bids.slice(0,12).map(x=>({p:x[0],q:x[1],side:"bid"}))];
-      el.innerHTML=demoNote()+`<div class="kpis">${kpi("Best bid",fmt(d.bids[0][0]))}${kpi("Best ask",fmt(d.asks[0][0]))}${kpi("Bid share (top 30)",(bidVol/(bidVol+askVol)*100).toFixed(1)+"%")}${kpi("CVD (last 500 trades)","$"+fmt(cvd,0),cvd>=0?"net aggressive buying":"net aggressive selling")}</div>
-      <div class="cols"><div><h3 style="margin-bottom:8px">Depth ladder</h3>${table(["Price","Size","Depth"],ladder.map(r=>`<tr class="ladder"><td class="${r.side==="bid"?"pos":"neg"}">${fmt(r.p)}</td><td>${fmt(r.q,4)}</td><td><div class="depthbar" style="width:${Math.max(3,r.q/maxQ*100)}%;background:${r.side==="bid"?"var(--green)":"var(--red)"}"></div></td></tr>`))}</div>
+      const maxQ=Math.max(...d.bids.map(x=>x[1]),...d.asks.map(x=>x[1]),0.0001);
+      const ladder=[...d.asks.slice(0,12).reverse().map(x=>({p:x[0],q:x[1],side:"ask"})),...d.bids.slice(0,12).map(x=>({p:x[0],q:x[1],side:"bid"}))];
+      const liveVenues = agg.venues.filter(v=>v.ok&&!v.excluded).map(v=>v.venue);
+      const venueStrip = agg.venues.map(v=>`<span class="tag" style="${v.ok&&!v.excluded?"":"opacity:.45"}">${esc(v.venue)}${v.ok&&!v.excluded?" ●":v.excluded?" (stale)":" ○"}</span>`).join(" ");
+      el.innerHTML=demoNote()+`<div class="kpis">${kpi("Best bid (agg)",fmt(d.bids[0]?d.bids[0][0]:0))}${kpi("Best ask (agg)",fmt(d.asks[0]?d.asks[0][0]:0))}${kpi("Venues live",liveVenues.length+" / "+agg.venues.length,liveVenues.join(", ")||"none — demo/fallback")}${kpi("CVD (last 500 trades)","$"+fmt(cvd,0),cvd>=0?"net aggressive buying":"net aggressive selling")}</div>
+      <p style="margin-bottom:12px">${venueStrip}</p>
+      <div class="cols"><div><h3 style="margin-bottom:8px">Aggregated depth ladder</h3>${table(["Price","Size","Depth"],ladder.map(r=>`<tr class="ladder"><td class="${r.side==="bid"?"pos":"neg"}">${fmt(r.p)}</td><td>${fmt(r.q,4)}</td><td><div class="depthbar" style="width:${Math.max(3,r.q/maxQ*100)}%;background:${r.side==="bid"?"var(--green)":"var(--red)"}"></div></td></tr>`))}
+      <h3 style="margin:16px 0 8px">Whale prints (≥ $100k, recent)</h3><div id="of-whales">${whales.length?table(["Time","Side","USD value","Price","Venue"],whales.slice(0,10).map(w=>`<tr><td>${new Date(w.time).toLocaleTimeString()}</td><td class="${w.isBuyerMaker?"neg":"pos"}">${w.isBuyerMaker?"Sell":"Buy"}</td><td>$${fmt(w.usd,0)}</td><td>${fmt(w.price)}</td><td>${esc(w.venue||"")}</td></tr>`)):`<p class="muted small">No whale-sized prints in the recent public trade window, or the trade feed is unreachable from this browser.</p>`}</div></div>
       <div><h3 style="margin-bottom:8px">Cumulative volume delta</h3><canvas class="chart small" id="of-cvd"></canvas>
+      <h3 style="margin:16px 0 8px">Liquidations (live stream)</h3><div id="of-liq"><p class="muted small">Connecting to the liquidation stream…</p></div>
       <h3 style="margin:16px 0 8px">Recent bar stats</h3>${table(["Time","Volume","Delta","Delta %"],k.slice(-8).reverse().map(c=>{const delta=2*c.takerBuy-c.volume;return `<tr><td>${new Date(c.time).toLocaleTimeString()}</td><td>${fmt(c.volume,1)}</td><td class="${cls(delta)}">${fmt(delta,1)}</td><td class="${cls(delta)}">${c.volume?(delta/c.volume*100).toFixed(1):0}%</td></tr>`;}))}</div></div>`;
       drawLines(el.querySelector("#of-cvd"),[{data:cvdSeries,color:"#22d3ee",label:"CVD $"}],{height:200});
+      if (window.__fftLiqClose) { try{window.__fftLiqClose();}catch(e){} window.__fftLiqClose=null; }
+      const liqEl = el.querySelector("#of-liq"); const liqRows=[];
+      if (X && X.liquidations) {
+        window.__fftLiqClose = X.liquidations(symbol,
+          ev=>{ liqRows.unshift(ev); if(liqRows.length>10)liqRows.pop();
+            if(document.body.contains(liqEl)) liqEl.innerHTML = table(["Time","Side","USD value","Price"],liqRows.map(r=>`<tr><td>${new Date(r.time).toLocaleTimeString()}</td><td class="${r.side==="SELL"?"neg":"pos"}">${esc(r.side)}</td><td>$${fmt(r.usd,0)}</td><td>${fmt(r.price)}</td></tr>`)); },
+          st=>{ if(document.body.contains(liqEl) && !liqRows.length) liqEl.innerHTML = `<p class="muted small">${st==="live"?"Stream live — waiting for the next forced close on "+esc(symbol)+".":"Liquidation stream unavailable from this browser/region right now; the rest of the tool is unaffected."}</p>`; });
+      } else if (liqEl) liqEl.innerHTML = `<p class="muted small">Liquidation stream unavailable.</p>`;
     }},
 
-  { id:"footprint", name:"Advanced Footprint Chart", tags:["Bid × Ask","Delta","Imbalance"],
-    desc:"Inside each candle: how much traded at every price level, split into buying and selling.",
-    guide:GUIDE("A footprint chart unpacks a candle into price rows. Each row shows aggressive selling versus buying at that level, which exposes absorption, stacked imbalances and where size actually changed hands.",
-      ["Buy imbalances stacked upward show aggressive buyers stepping in repeatedly.","Heavy selling into a level that refuses to drop suggests absorption by a larger buyer.","Phase 1 builds the footprint from recent public trades, so it covers the live window rather than deep history."],
-      [["Why is history limited?","Rebuilding old footprints needs a recorded trade archive — that is a phase-2 backend job. The live window here uses the exchange's recent public trades."],...stdFaq("Footprint Chart")]),
-    async render(el,{symbol}){
-      el.innerHTML=`<div class="loading">Building footprint…</div>`;
-      const trades=await A.aggTrades(symbol,1000);
-      const prices=trades.map(t=>t.price), lo=Math.min(...prices), hi=Math.max(...prices), bins=22, step=(hi-lo)/bins||1;
-      const rows=Array.from({length:bins},(_,i)=>({price:lo+step*(i+0.5),buy:0,sell:0}));
-      for(const t of trades){const i=Math.min(bins-1,Math.max(0,Math.floor((t.price-lo)/step))); if(t.isBuyerMaker)rows[i].sell+=t.qty*t.price; else rows[i].buy+=t.qty*t.price;}
-      const maxV=Math.max(...rows.map(r=>r.buy+r.sell));
-      el.innerHTML=demoNote()+`<p class="muted small" style="margin-bottom:12px">Last ${trades.length} public trades grouped into price rows (USD value).</p>`+
-        table(["Price","Sell $","Buy $","Delta $","Volume profile"],[...rows].reverse().map(r=>{const d=r.buy-r.sell;const imb=r.sell>0&&r.buy/r.sell>3?" ▲ buy imbalance":r.buy>0&&r.sell/r.buy>3?" ▼ sell imbalance":"";
-          return `<tr class="ladder"><td>${fmt(r.price)}</td><td class="neg">${fmt(r.sell,0)}</td><td class="pos">${fmt(r.buy,0)}</td><td class="${cls(d)}">${fmt(d,0)}${imb}</td><td><div class="depthbar" style="width:${Math.max(2,(r.buy+r.sell)/maxV*100)}%;background:var(--accent)"></div></td></tr>`;}));
+  { id:"footprint", name:"Advanced Footprint Chart", tags:["Bid × Ask","Historical","Heatmap"],
+    desc:"Inside each candle: how much traded at every price level, split into buying and selling — for recent and past candles.",
+    guide:GUIDE("A footprint chart unpacks a candle into price rows. Each row shows aggressive selling versus buying at that level, which exposes absorption, stacked imbalances and where size actually changed hands. Here footprints are rebuilt from public trade archives for the last several candles, and the liquidity heatmap records aggregated depth snapshots while the page stays open.",
+      ["Buy imbalances stacked upward show aggressive buyers stepping in repeatedly.","Heavy selling into a level that refuses to drop suggests absorption by a larger buyer.","The heatmap starts recording when you open this tool — earlier depth cannot be reconstructed from public data, so it is labeled as a live recording.","Archived-trade footprints cover the candles shown; deep multi-day history needs a recorded tape (backend)."],
+      [["Why does the heatmap start empty?","Historical order-book depth is not published by exchanges. The heatmap records snapshots from the moment you open the tool, which is exactly how it is labeled."],["How far back does the footprint go?","The last several candles on the selected timeframe, rebuilt from the exchange's public aggregated-trade archive."],...stdFaq("Footprint Chart")]),
+    async render(el,{symbol,tf}){
+      el.innerHTML=`<div class="loading">Building historical footprint…</div>`;
+      const k = await A.klines(symbol,tf,30);
+      const candles = k.slice(-6);
+      const start = candles[0].time, end = Date.now();
+      let trades = [];
+      try { trades = await A.aggTradesRange(symbol,start,end,1000); } catch(e) { trades = await A.aggTrades(symbol,1000); }
+      if (!trades.length) trades = await A.aggTrades(symbol,1000);
+      const prices=trades.map(t=>t.price); const lo=Math.min(...prices,...candles.map(c=>c.low)), hi=Math.max(...prices,...candles.map(c=>c.high));
+      const bins=18, step=(hi-lo)/bins||1;
+      const grid = candles.map(()=>Array.from({length:bins},()=>({buy:0,sell:0})));
+      const tfMs = {"15m":9e5,"1h":36e5,"4h":144e5,"1d":864e5,"1w":6048e5}[tf]||36e5;
+      for(const t of trades){
+        let ci = candles.findIndex(c=>t.time>=c.time && t.time<c.time+tfMs);
+        if(ci<0) ci = t.time<candles[0].time?0:candles.length-1;
+        const i=Math.min(bins-1,Math.max(0,Math.floor((t.price-lo)/step)));
+        if(t.isBuyerMaker)grid[ci][i].sell+=t.qty*t.price; else grid[ci][i].buy+=t.qty*t.price;
+      }
+      const head = ["Price",...candles.map(c=>new Date(c.time).toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})+"<br>Sell × Buy $")];
+      const rowsHtml=[];
+      for(let i=bins-1;i>=0;i--){
+        const cells=candles.map((c,ci)=>{const r=grid[ci][i];const imb=r.sell>0&&r.buy/r.sell>3?" ▲":r.buy>0&&r.sell/r.buy>3?" ▼":"";
+          return `<td><span class="neg">${fmt(r.sell,0)}</span> × <span class="pos">${fmt(r.buy,0)}</span>${imb}</td>`;}).join("");
+        rowsHtml.push(`<tr class="ladder"><td>${fmt(lo+step*(i+0.5))}</td>${cells}</tr>`);
+      }
+      const deltas = candles.map((c,ci)=>grid[ci].reduce((a,r)=>a+r.buy-r.sell,0));
+      el.innerHTML=demoNote()+`<p class="muted small" style="margin-bottom:12px">Footprint for the last ${candles.length} ${esc(tf)} candles from ${trades.length} archived public trades (USD value per price row). ▲/▼ = 3:1 imbalance.</p>`+
+        table(head,rowsHtml)+
+        `<p class="small" style="margin-top:10px">Candle delta: ${deltas.map((d,i)=>`<span class="${cls(d)}">${new Date(candles[i].time).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} $${fmt(d,0)}</span>`).join(" · ")}</p>
+        <h3 style="margin:20px 0 8px">Liquidity heatmap — live recording</h3>
+        <p class="muted small" style="margin-bottom:8px">Recording aggregated depth snapshots every few seconds while this page is open. Brighter = more size resting. History before you opened the tool does not exist in public data.</p>
+        <canvas class="chart" id="fp-heat"></canvas><p class="small muted" id="fp-heat-meta">Waiting for first snapshot…</p>`;
+      const X=window.FFT_EXCHANGES; const snaps=[];
+      const drawHeat=()=>{
+        const cv=el.querySelector("#fp-heat"); if(!cv||!document.body.contains(cv)) return;
+        const {ctx,w,h}=setupCanvas(cv,260);
+        ctx.fillStyle="#0a1420"; ctx.fillRect(0,0,w,h);
+        if(!snaps.length) return;
+        const allP=snaps.flatMap(sn=>[...sn.bids,...sn.asks].map(x=>x[0]));
+        const mn=Math.min(...allP),mx=Math.max(...allP);
+        const maxQ=Math.max(...snaps.flatMap(sn=>[...sn.bids,...sn.asks].map(x=>x[1])),0.0001);
+        const colW=Math.max(3,(w-70)/Math.max(snaps.length,30));
+        snaps.forEach((sn,si)=>{
+          const x=8+si*colW;
+          const paint=(levels,color)=>{for(const [p,q] of levels){const y=10+(h-30)*(1-(p-mn)/((mx-mn)||1));
+            ctx.globalAlpha=Math.min(1,0.15+0.85*(q/maxQ)); ctx.fillStyle=color; ctx.fillRect(x,y-2,colW,4);}};
+          paint(sn.bids,"#22c55e"); paint(sn.asks,"#ef4444"); ctx.globalAlpha=1;
+        });
+        ctx.fillStyle="#8fa3bb"; ctx.font="11px sans-serif";
+        ctx.fillText(fmt(mx),w-58,14); ctx.fillText(fmt(mn),w-58,h-8);
+        const meta=el.querySelector("#fp-heat-meta");
+        if(meta) meta.textContent=snaps.length+" depth snapshot(s) recorded since opening · venues live in latest snapshot: "+(snaps[snaps.length-1].venues||"—");
+      };
+      const snap=async()=>{
+        const cv=el.querySelector("#fp-heat"); if(!cv||!document.body.contains(cv)){clearInterval(window.__fftHeatTimer);return;}
+        try{
+          const agg=X?await X.aggregatedDepth(symbol):await A.depth(symbol,30).then(d=>({venues:[{venue:"fallback",ok:true}],bids:d.bids,asks:d.asks}));
+          snaps.push({bids:agg.bids.slice(0,25),asks:agg.asks.slice(0,25),venues:agg.venues.filter(v=>v.ok&&!v.excluded).map(v=>v.venue).join(", ")||"none"});
+          if(snaps.length>60)snaps.shift();
+          drawHeat();
+        }catch(e){}
+      };
+      clearInterval(window.__fftHeatTimer);
+      snap(); window.__fftHeatTimer=setInterval(snap,5000);
     }},
 
   { id:"volume-profile", name:"Volume Profile", tags:["POC","Value area","HVN / LVN"],
@@ -225,7 +308,7 @@
   { id:"tpo", name:"TPO Chart", tags:["Market Profile","Initial balance","Day type"],
     desc:"Time-at-price letters that show whether the session is balancing or trending.",
     guide:GUIDE("A TPO (Market Profile) chart prints a letter for each period at every price traded. A fat middle means balance; a stretched, one-sided profile means a trending auction.",
-      ["The widest row is the TPO point of control — where time was spent.","Poor highs/lows (flat edges) are often revisited.","Phase 1 uses hourly letters from public candles as a simplified profile."],
+      ["The widest row is the TPO point of control — where time was spent.","Poor highs/lows (flat edges) are often revisited.","uses hourly letters from public candles as a simplified profile."],
       [["What do the letters mean?","Each letter is one time period; a row of letters shows how many periods traded at that price."],...stdFaq("TPO Chart")]),
     async render(el,{symbol}){
       el.innerHTML=`<div class="loading">Building TPO profile…</div>`;
@@ -393,7 +476,7 @@
   { id:"cipher-b", name:"Cipher B Checker", tags:["WaveTrend","Money flow"],
     desc:"WaveTrend momentum with buy/sell cross dots and a money-flow read, per timeframe.",
     guide:GUIDE("Cipher B combines WaveTrend momentum with money flow. Crosses in oversold territory (green) or overbought territory (red) are the classic marks; mid-range crosses mean much less.",
-      ["A green cross below −53 after a flush is the textbook long-side mark.","Divergence between price and WaveTrend often precedes the cross.","Phase 1 computes WaveTrend from public candles with the standard public formula."],
+      ["A green cross below −53 after a flush is the textbook long-side mark.","Divergence between price and WaveTrend often precedes the cross.","computes WaveTrend from public candles with the standard public formula."],
       [["Is this the original indicator?","It is an independent implementation of the widely published WaveTrend formula, not affiliated with any indicator vendor."],...stdFaq("Cipher B Checker")]),
     async render(el,{symbol,tf}){
       el.innerHTML=`<div class="loading">Computing WaveTrend…</div>`;
@@ -412,5 +495,5 @@
   ];
 
   window.FFT_TOOLS = TOOLS;
-  window.FFT_HELP = { fmt, pct, cls, esc, drawLines, drawCandles, kpi, demoNote, table, confluence, zones, SECTORS };
+  window.FFT_HELP = { fmt, pct, cls, esc, drawLines, drawCandles, kpi, demoNote, table, confluence, zones };
 })();
