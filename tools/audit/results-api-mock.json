@@ -1,0 +1,602 @@
+{
+ "generated_at_utc": "2027-01-02T16:07:19.926Z",
+ "checks": [
+  {
+   "name": "binanceKline_fields",
+   "observed": {
+    "time": 1700000000000,
+    "open": 100,
+    "high": 110,
+    "low": 90,
+    "close": 105,
+    "volume": 12.5,
+    "quoteVolume": 1312.5,
+    "trades": 42,
+    "takerBuy": 7.5
+   }
+  },
+  {
+   "name": "bybitKline_fields",
+   "observed": {
+    "time": 1700000000000,
+    "open": 100,
+    "high": 110,
+    "low": 90,
+    "close": 105,
+    "volume": 12.5,
+    "quoteVolume": 1312.5,
+    "trades": null,
+    "takerBuy": null
+   }
+  },
+  {
+   "name": "okxKline_spot",
+   "observed": {
+    "time": 1700000000000,
+    "open": 100,
+    "high": 110,
+    "low": 90,
+    "close": 105,
+    "volume": 12.5,
+    "quoteVolume": 1312.5,
+    "trades": null,
+    "takerBuy": null,
+    "confirmed": true
+   }
+  },
+  {
+   "name": "okxKline_futures",
+   "observed": {
+    "time": 1700000000000,
+    "open": 100,
+    "high": 110,
+    "low": 90,
+    "close": 105,
+    "volume": 12.5,
+    "quoteVolume": 1312.5,
+    "trades": null,
+    "takerBuy": null,
+    "confirmed": true
+   }
+  },
+  {
+   "name": "okxInst_mapping",
+   "observed": {
+    "btc_spot": "BTC-USDT",
+    "btc_futures": "BTC-USDT-SWAP",
+    "pepe1000_futures": "1000PEPE-USDT-SWAP"
+   },
+   "finding": "1000PEPEUSDT maps to OKX instId 1000PEPE-USDT-SWAP, which does not exist on OKX (the swap is PEPE-USDT-SWAP; live symbols('futures') via OKX returns PEPEUSDT and no 1000PEPEUSDT). Any 1000x-prefixed Binance/Bybit symbol therefore fails on the OKX leg of every fallback chain."
+  },
+  {
+   "name": "bar_maps",
+   "observed": {
+    "OKX_BAR": {
+     "1m": "1m",
+     "3m": "3m",
+     "5m": "5m",
+     "15m": "15m",
+     "30m": "30m",
+     "1h": "1H",
+     "2h": "2H",
+     "4h": "4H",
+     "6h": "6H",
+     "12h": "12H",
+     "1d": "1Dutc",
+     "3d": "3Dutc",
+     "1w": "1Wutc",
+     "1M": "1Mutc"
+    },
+    "BYBIT_INTERVAL": {
+     "1m": "1",
+     "3m": "3",
+     "5m": "5",
+     "15m": "15",
+     "30m": "30",
+     "1h": "60",
+     "2h": "120",
+     "4h": "240",
+     "6h": "360",
+     "12h": "720",
+     "1d": "D",
+     "3d": null,
+     "1w": "W",
+     "1M": "M"
+    }
+   }
+  },
+  {
+   "name": "aggregateKlines_3d_grouping",
+   "observed": [
+    {
+     "time": 0,
+     "open": 1,
+     "close": 4,
+     "high": 5,
+     "low": 1,
+     "volume": 30,
+     "quoteVolume": 90,
+     "trades": 15,
+     "takerBuy": null
+    }
+   ]
+  },
+  {
+   "name": "klines_binance_first",
+   "observed": {
+    "source": "binance",
+    "candle": {
+     "time": 1700000000000,
+     "open": 100,
+     "high": 110,
+     "low": 90,
+     "close": 105,
+     "volume": 12.5,
+     "quoteVolume": 1312.5,
+     "trades": 42,
+     "takerBuy": 7.5
+    },
+    "urls": [
+     "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=1"
+    ]
+   }
+  },
+  {
+   "name": "klines_bybit_fallback_reversed_to_asc",
+   "observed": {
+    "source": "bybit",
+    "times": [
+     1700000000000,
+     1700003600000
+    ],
+    "takerBuy": [
+     null,
+     null
+    ],
+    "urls": [
+     "https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=2",
+     "https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=60&limit=2"
+    ]
+   }
+  },
+  {
+   "name": "klines_okx_pagination_350",
+   "observed": {
+    "source": "okx",
+    "n": 350,
+    "first_time": 1702340000000,
+    "last_time": 1703596400000,
+    "duplicates": 0,
+    "requests": 2,
+    "okx_urls": [
+     "https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=300",
+     "https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=1H&limit=50&after=1702519999999"
+    ]
+   }
+  },
+  {
+   "name": "klines_bybit_3d_aggregated",
+   "observed": {
+    "source": "bybit",
+    "n": 3,
+    "times": [
+     0,
+     259200000,
+     518400000
+    ],
+    "volumes": [
+     30,
+     30,
+     30
+    ],
+    "urls": [
+     "https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=3d&limit=3",
+     "https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=D&limit=12"
+    ]
+   }
+  },
+  {
+   "name": "klines_all_venues_error_demo",
+   "observed": {
+    "source": "demo",
+    "n": 5
+   }
+  },
+  {
+   "name": "ticker24_okx_spot",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "lastPrice": 47000,
+    "openPrice": 49000,
+    "priceChangePercent": -4.081632653061229,
+    "quoteVolume": 18186826731750,
+    "volume": 386953760.25,
+    "highPrice": 49500,
+    "lowPrice": 46000,
+    "source": "okx"
+   },
+   "finding": "BUG: volume=386953760.25 is the USDT quote volume (volCcy24h) labelled as base volume, and quoteVolume=volume*last=1.819e13 instead of 386953760.25. For OKX spot volCcy24h is already quote currency; the code treats it as base qty (true only for swaps). Same bug in allTickers24 spot. Live-confirmed 2027-01-02 (quoteVolume 1.822e13)."
+  },
+  {
+   "name": "ticker24_okx_futures",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "lastPrice": 47000,
+    "openPrice": 49000,
+    "priceChangePercent": -4.081632653061229,
+    "quoteVolume": 6870393161.3,
+    "volume": 146178.5779,
+    "highPrice": 49500,
+    "lowPrice": 46000,
+    "source": "okx"
+   },
+   "finding": "Futures leg is unit-correct (volume=base BTC) but quoteVolume is approximated as base*last, not the venue turnover."
+  },
+  {
+   "name": "ticker24_bybit",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "lastPrice": 47000,
+    "openPrice": 49000,
+    "priceChangePercent": -4.08,
+    "quoteVolume": 6800000000,
+    "volume": 146000,
+    "highPrice": 49500,
+    "lowPrice": 46000,
+    "source": "bybit"
+   }
+  },
+  {
+   "name": "ticker24_binance",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "lastPrice": 47000,
+    "openPrice": 49000,
+    "priceChangePercent": -4.08,
+    "quoteVolume": 6800000000,
+    "volume": 146000,
+    "highPrice": 49500,
+    "lowPrice": 46000,
+    "source": "binance"
+   }
+  },
+  {
+   "name": "depth_okx_futures",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "bids": [
+     [
+      46999.9,
+      1166.24
+     ]
+    ],
+    "asks": [
+     [
+      47000,
+      26.61
+     ]
+    ],
+    "bestBid": 46999.9,
+    "bestAsk": 47000,
+    "mid": 46999.95,
+    "spread": 0.09999999999854481,
+    "updatedAt": 1798906039861,
+    "source": "okx"
+   },
+   "finding": "BUG (unit): OKX swap book size is contracts (1166.24 contracts = 11.6624 BTC at ctVal 0.01) returned unconverted, while Binance/Bybit depth qty is base asset and heroFeed converts via ctVal. Any consumer summing depth() futures qty across venues mixes units 100x for BTC."
+  },
+  {
+   "name": "depth_okx_spot",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "bids": [
+     [
+      46999.9,
+      0.216742
+     ]
+    ],
+    "asks": [
+     [
+      47000,
+      0.4922649
+     ]
+    ],
+    "bestBid": 46999.9,
+    "bestAsk": 47000,
+    "mid": 46999.95,
+    "spread": 0.09999999999854481,
+    "updatedAt": 1798906039862,
+    "source": "okx"
+   }
+  },
+  {
+   "name": "depth_unsorted_duplicate_zero",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "bids": [
+     [
+      99,
+      1
+     ],
+     [
+      100,
+      2
+     ],
+     [
+      100,
+      3
+     ],
+     [
+      98,
+      0
+     ]
+    ],
+    "asks": [
+     [
+      102,
+      1
+     ],
+     [
+      101,
+      1
+     ]
+    ],
+    "bestBid": 99,
+    "bestAsk": 102,
+    "mid": 100.5,
+    "spread": 3,
+    "updatedAt": 1798906039862,
+    "source": "binance"
+   },
+   "finding": "depth() trusts venue order: bestBid is bids[0] (99) even though a 100 bid exists; duplicates and zero-qty levels pass through; spread is computed from the unsorted tops (102-99=3, not 101-100=1). Real venues return sorted books, so this is robustness, not live error."
+  },
+  {
+   "name": "aggTrades_okx_futures",
+   "observed": {
+    "source": "okx",
+    "trades": [
+     {
+      "price": 46999,
+      "qty": 0.1,
+      "time": 1700000001000,
+      "isBuyerMaker": true
+     },
+     {
+      "price": 47000,
+      "qty": 2.42,
+      "time": 1700000002000,
+      "isBuyerMaker": false
+     }
+    ],
+    "urls": [
+     "https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=100",
+     "https://api.bybit.com/v5/market/recent-trade?category=linear&symbol=BTCUSDT&limit=100",
+     "https://www.okx.com/api/v5/market/history-trades?instId=BTC-USDT-SWAP&limit=100"
+    ]
+   },
+   "finding": "BUG (unit): qty is OKX contract size (2.42 contracts = 0.0242 BTC), not base qty. cvdFromTrades USD mode (price*qty) and whale USD thresholds overstate OKX-futures flow by 1/ctVal (100x for BTC). Side mapping itself is correct (taker sell => isBuyerMaker true) and output is reversed to ascending time."
+  },
+  {
+   "name": "aggTrades_bybit",
+   "observed": {
+    "source": "bybit",
+    "trades": [
+     {
+      "price": 46999,
+      "qty": 0.25,
+      "time": 1700000001000,
+      "isBuyerMaker": true
+     },
+     {
+      "price": 47000,
+      "qty": 0.5,
+      "time": 1700000002000,
+      "isBuyerMaker": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "aggTrades_binance",
+   "observed": {
+    "source": "binance",
+    "trades": [
+     {
+      "id": 1,
+      "price": 46999,
+      "qty": 0.25,
+      "time": 1700000001000,
+      "isBuyerMaker": true
+     },
+     {
+      "id": 2,
+      "price": 47000,
+      "qty": 0.5,
+      "time": 1700000002000,
+      "isBuyerMaker": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "aggTradesRange_binance_windows",
+   "observed": {
+    "source": "binance",
+    "n": 9,
+    "complete": true,
+    "times": [
+     1700000000000,
+     1700000060000,
+     1700000120000,
+     1700003540000,
+     1700003600000,
+     1700003660000,
+     1700007080000,
+     1700007140000,
+     1700007200000
+    ],
+    "urls": [
+     "https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=1000&startTime=1700000000000&endTime=1700003539999",
+     "https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=1000&startTime=1700003540000&endTime=1700007079999",
+     "https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=1000&startTime=1700007080000&endTime=1700007200000"
+    ]
+   }
+  },
+  {
+   "name": "fundingRate_okx",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "lastFundingRate": 0.0000216,
+    "nextFundingTime": 1798963200000,
+    "markPrice": null,
+    "indexPrice": null,
+    "source": "okx"
+   },
+   "finding": "BUG: returns nextFundingTime (1798963200000) as the next funding time; OKX's upcoming settlement is fundingTime (1798934400000), so the displayed countdown is one interval (8h for BTC) late. Live-confirmed 2027-01-02T16:05Z: API returned 1798963200000 (2027-01-03T08:00Z) when the upcoming settlement was 2027-01-03T00:00Z. Binance/Bybit legs use their nextFundingTime, which is the upcoming settlement — inconsistent across venues."
+  },
+  {
+   "name": "openInterest_okx",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "openInterest": 33604.09,
+    "source": "okx"
+   }
+  },
+  {
+   "name": "fundingRate_bybit",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "lastFundingRate": 0.0001,
+    "nextFundingTime": 1798934400000,
+    "markPrice": 46950,
+    "indexPrice": 46960,
+    "source": "bybit"
+   }
+  },
+  {
+   "name": "openInterest_bybit",
+   "observed": {
+    "symbol": "BTCUSDT",
+    "openInterest": 33500,
+    "source": "bybit"
+   }
+  },
+  {
+   "name": "futuresMeta_okx",
+   "observed": {
+    "source": "okx",
+    "rows": [
+     {
+      "symbol": "BTCUSDT",
+      "markPrice": 46950.4,
+      "indexPrice": null,
+      "lastFundingRate": null,
+      "nextFundingTime": null
+     },
+     {
+      "symbol": "ETHUSDT",
+      "markPrice": 1500,
+      "indexPrice": null,
+      "lastFundingRate": null,
+      "nextFundingTime": null
+     }
+    ]
+   },
+   "finding": "OKX leg leaves lastFundingRate/nextFundingTime/indexPrice null for every symbol (documented). Downstream tools.js renders (+null*100).toFixed(4)+'%' = '0.0000%' funding instead of an unavailable marker when this leg serves (live: 556/556 null)."
+  },
+  {
+   "name": "hero_bybit_crossed_duplicate_book",
+   "observed": {
+    "venue": "bybit",
+    "bestBid": 101,
+    "bestAsk": 100.5,
+    "mid": 100.75,
+    "spread": -0.5,
+    "spreadPct": -0.49627791563275436,
+    "bids": [
+     [
+      101,
+      2
+     ],
+     [
+      100,
+      1
+     ],
+     [
+      100,
+      3
+     ]
+    ],
+    "bidQty": 6,
+    "bidPct": 54.54545454545454
+   },
+   "finding": "Crossed book (bid 101 > ask 100.5) is accepted: spread=-0.5. Duplicate 100 bids are not merged (two levels), though bidQty sums them correctly. normLevels sorts and filters qty>0 but never validates bid<ask."
+  },
+  {
+   "name": "hero_empty_ask_falls_to_okx_ctval",
+   "observed": {
+    "venue": "okx",
+    "bids": [
+     [
+      99.9,
+      2
+     ]
+    ],
+    "asks": [
+     [
+      100.1,
+      3
+     ]
+    ],
+    "bidQty": 2,
+    "qtyUnit": "base",
+    "spread": 0.19999999999998863
+   },
+   "finding": "Empty ask side correctly rejects the Bybit hero payload and falls through to OKX; contract sizes converted by ctVal (200 -> 2 BTC)."
+  },
+  {
+   "name": "hero_okx_ctval_1_qtyunit",
+   "observed": {
+    "venue": "okx",
+    "bids": [
+     [
+      56.9,
+      200
+     ]
+    ],
+    "bidQty": 200,
+    "qtyUnit": "contracts"
+   },
+   "finding": "qtyUnit is derived from scale!==1, so when ctVal==1 (340 of 556 live OKX USDT swaps on 2027-01-02, incl. SOL) base quantities are mislabelled 'contracts'. Numbers are right; the unit label is not. Conversely a first poll that misses the 350ms ctVal grace reports true contracts for BTC, then flips to base next poll (bidQty x0.01) with only qtyUnit signalling the change."
+  },
+  {
+   "name": "all_venues_down",
+   "observed": {
+    "klines_source": "demo",
+    "ticker_source": "demo",
+    "depth_source": "demo",
+    "trades_source": "demo",
+    "funding": {
+     "symbol": "BTCUSDT",
+     "lastFundingRate": null,
+     "nextFundingTime": null,
+     "markPrice": null,
+     "indexPrice": null,
+     "source": "unavailable"
+    },
+    "openInterest": {
+     "symbol": "BTCUSDT",
+     "openInterest": 53249.90035314113,
+     "source": "demo"
+    },
+    "hero": {
+     "venue": "demo",
+     "demo": true,
+     "fundingRate": null,
+     "openInterest": null
+    }
+   },
+   "finding": "Inconsistent honesty: fundingRate returns source 'unavailable' with nulls, but openInterestInfo invents a demo number (12000-102000 hash range) labelled only via .source='demo'; openInterest() returns the bare number, dropping the label, and tools.js multiplies it by price for a USD OI KPI."
+  }
+ ]
+}

@@ -1,0 +1,829 @@
+{
+ "generated_at_utc": "2027-01-02T16:07:06.374Z",
+ "checks": [
+  {
+   "name": "normalizeLevels_duplicates_unsorted_zero",
+   "observed": [
+    [
+     100,
+     4
+    ],
+    [
+     99,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "normalizeLevels_cap50_duplicate_at_boundary",
+   "observed": {
+    "n": 50,
+    "last": [
+     51,
+     8
+    ]
+   }
+  },
+  {
+   "name": "binLevels_duplicate_boundary_price",
+   "observed": {
+    "bids": [
+     [
+      100,
+      5
+     ],
+     [
+      99.9,
+      3
+     ]
+    ],
+    "asks": [
+     [
+      100.1,
+      3
+     ],
+     [
+      100.2,
+      5
+     ]
+    ]
+   },
+   "finding": "Binning itself is correct: exact-boundary prices from two venues sum into one bin (100.0 -> 5), bids floor / asks ceil so bins never cross the raw price. Note 99.95 floors into the 99.9 bin."
+  },
+  {
+   "name": "agg_normal_3_of_7_venues",
+   "observed": {
+    "mid": 10000,
+    "bestBid": 9999.5,
+    "bestAsk": 10000.5,
+    "spread": 1,
+    "spreadPct": 0.01,
+    "imbalance": 0.5,
+    "bidPct": 50,
+    "askPct": 50,
+    "bidVol": 11,
+    "askVol": 11,
+    "binWidth": 1,
+    "includedVenues": [
+     "OKX",
+     "Bitget",
+     "Gate"
+    ],
+    "freshVenues": [
+     "OKX",
+     "Bitget",
+     "Gate"
+    ],
+    "staleVenues": [],
+    "venuesLive": 3,
+    "empty": false,
+    "source": "live",
+    "top_bids": [
+     [
+      9999,
+      3
+     ],
+     [
+      9998,
+      8
+     ]
+    ],
+    "top_asks": [
+     [
+      10001,
+      2
+     ],
+     [
+      10002,
+      4
+     ],
+     [
+      10003,
+      5
+     ]
+    ],
+    "venue_errors": [
+     {
+      "venue": "Binance",
+      "error": "HTTP 451: restricted"
+     },
+     {
+      "venue": "Bybit",
+      "error": "network down"
+     },
+     {
+      "venue": "HTX",
+      "error": "network down"
+     },
+     {
+      "venue": "Coinbase",
+      "error": "network down"
+     }
+    ],
+    "venue_excluded": []
+   },
+   "finding": "Missing venues are excluded and reported per-venue; median mid from fresh venues. But reported spread (raw tops: 10000.5-9999.5=1) does not match the binned ladder tops shown to users (asks[0]-bids[0] with 1bp bins), and imbalance is over the 50 returned bins only, not the full books."
+  },
+  {
+   "name": "agg_crossed_single_venue",
+   "observed": {
+    "mid": 100.5,
+    "bestBid": 98.9925,
+    "bestAsk": 102.0075,
+    "spread": 3.015,
+    "spreadPct": 2.9999999999999862,
+    "imbalance": 0.42857142857142855,
+    "bidPct": 42.857142857142854,
+    "askPct": 57.14285714285714,
+    "bidVol": 3,
+    "askVol": 4,
+    "binWidth": 0.01005,
+    "includedVenues": [
+     "OKX"
+    ],
+    "freshVenues": [
+     "OKX"
+    ],
+    "staleVenues": [],
+    "venuesLive": 1,
+    "empty": false,
+    "source": "live",
+    "top_bids": [
+     [
+      98.9925,
+      3
+     ]
+    ],
+    "top_asks": [
+     [
+      102.0075,
+      4
+     ]
+    ],
+    "venue_errors": [
+     {
+      "venue": "Binance",
+      "error": "network down"
+     },
+     {
+      "venue": "Bybit",
+      "error": "network down"
+     },
+     {
+      "venue": "Bitget",
+      "error": "network down"
+     },
+     {
+      "venue": "Gate",
+      "error": "network down"
+     },
+     {
+      "venue": "HTX",
+      "error": "network down"
+     },
+     {
+      "venue": "Coinbase",
+      "error": "network down"
+     }
+    ],
+    "venue_excluded": []
+   },
+   "finding": "Crossed venue book (bid 101 > ask 100, venue spread -1) is not rejected: levels crossing the median mid (100.5) are trimmed, so the aggregate silently fabricates a positive spread from deeper levels (bestBid=98.9925 bin, bestAsk=102.0075 bin, spread=3.015) and imbalance counts only the uncrossed remainder (3 vs 4). No crossed-book flag exists."
+  },
+  {
+   "name": "agg_locked_book",
+   "observed": {
+    "mid": 100,
+    "bestBid": null,
+    "bestAsk": null,
+    "spread": null,
+    "spreadPct": null,
+    "imbalance": null,
+    "bidPct": null,
+    "askPct": null,
+    "bidVol": 0,
+    "askVol": 0,
+    "binWidth": 0.01,
+    "includedVenues": [
+     "OKX"
+    ],
+    "freshVenues": [
+     "OKX"
+    ],
+    "staleVenues": [],
+    "venuesLive": 1,
+    "empty": true,
+    "source": "live",
+    "top_bids": [],
+    "top_asks": [],
+    "venue_errors": [
+     {
+      "venue": "Binance",
+      "error": "network down"
+     },
+     {
+      "venue": "Bybit",
+      "error": "network down"
+     },
+     {
+      "venue": "Bitget",
+      "error": "network down"
+     },
+     {
+      "venue": "Gate",
+      "error": "network down"
+     },
+     {
+      "venue": "HTX",
+      "error": "network down"
+     },
+     {
+      "venue": "Coinbase",
+      "error": "network down"
+     }
+    ],
+    "venue_excluded": []
+   },
+   "finding": "Locked book (bid=ask=100, mid=100): strict </> mid filters drop both sides entirely -> empty:true, bestBid/bestAsk/spread/imbalance null even though a venue answered ok with a two-sided book. Downstream aggregatedBook() then falls back to a single-venue depth() call."
+  },
+  {
+   "name": "agg_empty_ask_side_two_venues",
+   "observed": {
+    "mid": 99.25,
+    "bestBid": null,
+    "bestAsk": null,
+    "spread": null,
+    "spreadPct": null,
+    "imbalance": null,
+    "bidPct": null,
+    "askPct": null,
+    "bidVol": 0,
+    "askVol": 0,
+    "binWidth": 0.009925,
+    "includedVenues": [],
+    "freshVenues": [],
+    "staleVenues": [],
+    "venuesLive": 0,
+    "empty": true,
+    "source": "unavailable",
+    "top_bids": [],
+    "top_asks": [],
+    "venue_errors": [
+     {
+      "venue": "Binance",
+      "error": "network down"
+     },
+     {
+      "venue": "Bybit",
+      "error": "network down"
+     },
+     {
+      "venue": "Bitget",
+      "error": "network down"
+     },
+     {
+      "venue": "HTX",
+      "error": "network down"
+     },
+     {
+      "venue": "Coinbase",
+      "error": "network down"
+     }
+    ],
+    "venue_excluded": [
+     "OKX",
+     "Gate"
+    ]
+   },
+   "finding": "One-sided books are accepted as ok venues with mid = best bid (99 and 99.5); median mid 99.25 then makes BOTH venues >0.04% outliers, so both are excluded and the aggregate is empty/unavailable despite two venues answering. tools.js ladder header guards only agg.bids.length before reading agg.asks[0][0] — safe only because aggregatedBook() pre-checks both sides; the fallback depth() shape has no such guard."
+  },
+  {
+   "name": "agg_empty_ask_side_single_venue",
+   "observed": {
+    "mid": 99,
+    "bestBid": 97.9902,
+    "bestAsk": null,
+    "spread": null,
+    "spreadPct": null,
+    "imbalance": 1,
+    "bidPct": 100,
+    "askPct": 0,
+    "bidVol": 1,
+    "askVol": 0,
+    "binWidth": 0.0099,
+    "includedVenues": [
+     "OKX"
+    ],
+    "freshVenues": [
+     "OKX"
+    ],
+    "staleVenues": [],
+    "venuesLive": 1,
+    "empty": false,
+    "source": "live",
+    "top_bids": [
+     [
+      97.9902,
+      1
+     ]
+    ],
+    "top_asks": [],
+    "venue_errors": [
+     {
+      "venue": "Binance",
+      "error": "network down"
+     },
+     {
+      "venue": "Bybit",
+      "error": "network down"
+     },
+     {
+      "venue": "Bitget",
+      "error": "network down"
+     },
+     {
+      "venue": "Gate",
+      "error": "network down"
+     },
+     {
+      "venue": "HTX",
+      "error": "network down"
+     },
+     {
+      "venue": "Coinbase",
+      "error": "network down"
+     }
+    ],
+    "venue_excluded": []
+   },
+   "finding": "Single one-sided venue: mid=99 (the bid). The 99 bid bins to exactly 99.0, which the strict l<mid filter drops, so the top level (qty 2) vanishes: bidVol=1 (only the 98 level), bestBid=97.9902 bin, bestAsk/spread null, imbalance=1/bidPct=100, empty=false, source=live."
+  },
+  {
+   "name": "agg_duplicate_boundary_price",
+   "observed": {
+    "mid": 10005,
+    "bestBid": 10000,
+    "bestAsk": 10010,
+    "spread": 10,
+    "spreadPct": 0.09995002498750624,
+    "imbalance": 0.5833333333333334,
+    "bidPct": 58.333333333333336,
+    "askPct": 41.66666666666667,
+    "bidVol": 7,
+    "askVol": 5,
+    "binWidth": 1.0005,
+    "includedVenues": [
+     "OKX",
+     "Gate"
+    ],
+    "freshVenues": [
+     "OKX",
+     "Gate"
+    ],
+    "staleVenues": [],
+    "venuesLive": 2,
+    "empty": false,
+    "source": "live",
+    "top_bids": [
+     [
+      9999.9975,
+      7
+     ]
+    ],
+    "top_asks": [
+     [
+      10010.0025,
+      5
+     ]
+    ],
+    "venue_errors": [
+     {
+      "venue": "Binance",
+      "error": "network down"
+     },
+     {
+      "venue": "Bybit",
+      "error": "network down"
+     },
+     {
+      "venue": "Bitget",
+      "error": "network down"
+     },
+     {
+      "venue": "HTX",
+      "error": "network down"
+     },
+     {
+      "venue": "Coinbase",
+      "error": "network down"
+     }
+    ],
+    "venue_excluded": []
+   }
+  },
+  {
+   "name": "agg_venue_missing_stale_last_good",
+   "observed": {
+    "mid": 10000,
+    "bestBid": 9999,
+    "bestAsk": 10001,
+    "spread": 2,
+    "spreadPct": 0.02,
+    "imbalance": 0.5,
+    "bidPct": 50,
+    "askPct": 50,
+    "bidVol": 3,
+    "askVol": 3,
+    "binWidth": 1,
+    "includedVenues": [
+     "OKX",
+     "Gate"
+    ],
+    "freshVenues": [
+     "OKX"
+    ],
+    "staleVenues": [
+     "Gate"
+    ],
+    "venuesLive": 2,
+    "empty": false,
+    "source": "live",
+    "top_bids": [
+     [
+      9999,
+      2
+     ],
+     [
+      9998,
+      1
+     ]
+    ],
+    "top_asks": [
+     [
+      10001,
+      2
+     ],
+     [
+      10002,
+      1
+     ]
+    ],
+    "venue_errors": [
+     {
+      "venue": "Binance",
+      "error": "network down"
+     },
+     {
+      "venue": "Bybit",
+      "error": "network down"
+     },
+     {
+      "venue": "Bitget",
+      "error": "network down"
+     },
+     {
+      "venue": "HTX",
+      "error": "network down"
+     },
+     {
+      "venue": "Coinbase",
+      "error": "network down"
+     }
+    ],
+    "venue_excluded": []
+   }
+  },
+  {
+   "name": "agg_venue_missing_fresh_only",
+   "observed": {
+    "mid": 10000,
+    "bestBid": 9999,
+    "bestAsk": 10001,
+    "spread": 2,
+    "spreadPct": 0.02,
+    "imbalance": 0.5,
+    "bidPct": 50,
+    "askPct": 50,
+    "bidVol": 2,
+    "askVol": 2,
+    "binWidth": 1,
+    "includedVenues": [
+     "OKX"
+    ],
+    "freshVenues": [
+     "OKX"
+    ],
+    "staleVenues": [],
+    "venuesLive": 1,
+    "empty": false,
+    "source": "live",
+    "top_bids": [
+     [
+      9999,
+      2
+     ]
+    ],
+    "top_asks": [
+     [
+      10001,
+      2
+     ]
+    ],
+    "venue_errors": [
+     {
+      "venue": "Binance",
+      "error": "network down"
+     },
+     {
+      "venue": "Bybit",
+      "error": "network down"
+     },
+     {
+      "venue": "Bitget",
+      "error": "network down"
+     },
+     {
+      "venue": "Gate",
+      "error": "network down"
+     },
+     {
+      "venue": "HTX",
+      "error": "network down"
+     },
+     {
+      "venue": "Coinbase",
+      "error": "network down"
+     }
+    ],
+    "venue_excluded": []
+   }
+  },
+  {
+   "name": "agg_outlier_venue_excluded",
+   "observed": {
+    "mid": 10000,
+    "bestBid": 9999,
+    "bestAsk": 10001,
+    "spread": 2,
+    "spreadPct": 0.02,
+    "imbalance": 0.5,
+    "bidPct": 50,
+    "askPct": 50,
+    "bidVol": 4,
+    "askVol": 4,
+    "binWidth": 1,
+    "includedVenues": [
+     "OKX",
+     "Gate"
+    ],
+    "freshVenues": [
+     "OKX",
+     "Gate"
+    ],
+    "staleVenues": [],
+    "venuesLive": 2,
+    "empty": false,
+    "source": "live",
+    "top_bids": [
+     [
+      9999,
+      4
+     ]
+    ],
+    "top_asks": [
+     [
+      10001,
+      4
+     ]
+    ],
+    "venue_errors": [
+     {
+      "venue": "Binance",
+      "error": "network down"
+     },
+     {
+      "venue": "Bybit",
+      "error": "network down"
+     },
+     {
+      "venue": "Bitget",
+      "error": "network down"
+     },
+     {
+      "venue": "HTX",
+      "error": "network down"
+     }
+    ],
+    "venue_excluded": [
+     "Coinbase"
+    ]
+   },
+   "finding": "Fresh (not just stale) venues deviating >0.04% from median mid are excluded from bins/best/spread/imbalance and flagged excluded:true, but venuesLive counts only included venues, so 'x/7 live' understates how many answered. Live 2027-01-02: Coinbase BTC-USDT (mid 46993.385 vs median 46973.135, +0.043%) was excluded this way."
+  },
+  {
+   "name": "agg_all_venues_down",
+   "observed": {
+    "mid": null,
+    "bestBid": null,
+    "bestAsk": null,
+    "spread": null,
+    "spreadPct": null,
+    "imbalance": null,
+    "bidPct": null,
+    "askPct": null,
+    "bidVol": 0,
+    "askVol": 0,
+    "binWidth": null,
+    "includedVenues": [],
+    "freshVenues": [],
+    "staleVenues": [],
+    "venuesLive": 0,
+    "empty": true,
+    "source": "unavailable",
+    "top_bids": [],
+    "top_asks": [],
+    "venue_errors": [
+     {
+      "venue": "Binance",
+      "error": "network down"
+     },
+     {
+      "venue": "Bybit",
+      "error": "network down"
+     },
+     {
+      "venue": "OKX",
+      "error": "network down"
+     },
+     {
+      "venue": "Bitget",
+      "error": "network down"
+     },
+     {
+      "venue": "Gate",
+      "error": "network down"
+     },
+     {
+      "venue": "HTX",
+      "error": "network down"
+     },
+     {
+      "venue": "Coinbase",
+      "error": "network down"
+     }
+    ],
+    "venue_excluded": []
+   }
+  },
+  {
+   "name": "agg_imbalance_scope",
+   "observed": {
+    "default_bins": {
+     "mid": 10000,
+     "bestBid": 9999,
+     "bestAsk": 10001,
+     "spread": 2,
+     "spreadPct": 0.02,
+     "imbalance": 0.000998003992015968,
+     "bidPct": 0.09980039920159679,
+     "askPct": 99.9001996007984,
+     "bidVol": 1,
+     "askVol": 1001,
+     "binWidth": 1,
+     "includedVenues": [
+      "OKX"
+     ],
+     "freshVenues": [
+      "OKX"
+     ],
+     "staleVenues": [],
+     "venuesLive": 1,
+     "empty": false,
+     "source": "live",
+     "top_bids": [
+      [
+       9999,
+       1
+      ]
+     ],
+     "top_asks": [
+      [
+       10001,
+       1
+      ],
+      [
+       10050,
+       1000
+      ]
+     ],
+     "venue_errors": [
+      {
+       "venue": "Binance",
+       "error": "network down"
+      },
+      {
+       "venue": "Bybit",
+       "error": "network down"
+      },
+      {
+       "venue": "Bitget",
+       "error": "network down"
+      },
+      {
+       "venue": "Gate",
+       "error": "network down"
+      },
+      {
+       "venue": "HTX",
+       "error": "network down"
+      },
+      {
+       "venue": "Coinbase",
+       "error": "network down"
+      }
+     ],
+     "venue_excluded": []
+    },
+    "range_0_25pct": {
+     "mid": 10000,
+     "bestBid": 9999,
+     "bestAsk": 10001,
+     "spread": 2,
+     "spreadPct": 0.02,
+     "imbalance": 0.5,
+     "bidPct": 50,
+     "askPct": 50,
+     "bidVol": 1,
+     "askVol": 1,
+     "binWidth": 0.5,
+     "includedVenues": [
+      "OKX"
+     ],
+     "freshVenues": [
+      "OKX"
+     ],
+     "staleVenues": [],
+     "venuesLive": 1,
+     "empty": false,
+     "source": "live",
+     "top_bids": [
+      [
+       9999,
+       1
+      ]
+     ],
+     "top_asks": [
+      [
+       10001,
+       1
+      ]
+     ],
+     "venue_errors": [
+      {
+       "venue": "Binance",
+       "error": "network down"
+      },
+      {
+       "venue": "Bybit",
+       "error": "network down"
+      },
+      {
+       "venue": "Bitget",
+       "error": "network down"
+      },
+      {
+       "venue": "Gate",
+       "error": "network down"
+      },
+      {
+       "venue": "HTX",
+       "error": "network down"
+      },
+      {
+       "venue": "Coinbase",
+       "error": "network down"
+      }
+     ],
+     "venue_excluded": []
+    }
+   },
+   "finding": "Imbalance/bidPct are computed over returned bins only: with rangePct the 1000-unit ask at +0.5% is outside +/-0.25% and imbalance flips from ask-dominated to 0.5. The number is a displayed-range statistic, not a whole-book imbalance; nothing in the result object states the scope except binWidth."
+  },
+  {
+   "name": "whaleTrades_bybit_fallback",
+   "observed": {
+    "venue": "Bybit",
+    "whales": [
+     {
+      "price": 47000,
+      "qty": 3,
+      "usd": 141000,
+      "time": 1700000002000,
+      "isBuyerMaker": false,
+      "venue": "Bybit"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -124,12 +124,22 @@
     if (bids.length && asks.length) mid = clean((bids[0][0] + asks[0][0]) / 2);
     else if (bids.length) mid = bids[0][0];
     else mid = asks[0][0];
+    var bestBid = bids.length ? bids[0][0] : null;
+    var bestAsk = asks.length ? asks[0][0] : null;
     return {
       venue: venue, ok: true, error: null, mid: mid, bids: bids, asks: asks,
-      bestBid: bids.length ? bids[0][0] : null,
-      bestAsk: asks.length ? asks[0][0] : null,
+      bestBid: bestBid, bestAsk: bestAsk,
+      crossed: bestBid !== null && bestAsk !== null && bestBid > bestAsk,
+      locked: bestBid !== null && bestAsk !== null && bestBid === bestAsk,
+      oneSided: !bids.length || !asks.length,
       spread: bids.length && asks.length ? clean(asks[0][0] - bids[0][0]) : null
     };
+  }
+
+  /* 1000x spot symbols map to the unscaled OKX instrument, rescaled. */
+  function okxBase(p) {
+    var m = String(p && p.base || "").match(/^(1000|10000|100000|1000000)([A-Z][A-Z0-9]*)$/);
+    return m ? { mult: Number(m[1]), base: m[2] } : { mult: 1, base: p.base };
   }
 
   function apiMessage(data, fallback) {
@@ -165,13 +175,18 @@
     {
       venue: "OKX",
       url: function (p) {
-        return "https://www.okx.com/api/v5/market/books?instId=" + enc(p.base + "-" + p.quote) + "&sz=" + LEVELS;
+        return "https://www.okx.com/api/v5/market/books?instId=" + enc(okxBase(p).base + "-" + p.quote) + "&sz=" + LEVELS;
       },
-      parse: function (d) {
+      parse: function (d, p) {
         if (!d || String(d.code) !== "0") throw apiMessage(d, "OKX error" + (d && d.code != null ? " " + d.code : ""));
         var row = Array.isArray(d.data) ? d.data[0] : null;
         if (!row) throw new Error("unexpected OKX response");
-        return { bids: row.bids, asks: row.asks };
+        var mult = okxBase(p).mult; /* 1000PEPE -> PEPE scaled (A5) */
+        if (mult === 1) return { bids: row.bids, asks: row.asks };
+        var conv = function (rows) {
+          return (rows || []).map(function (x) { return [Number(x[0]) * mult, Number(x[1]) / mult]; });
+        };
+        return { bids: conv(row.bids), asks: conv(row.asks) };
       }
     },
     {
@@ -222,7 +237,7 @@
   function fetchVenue(def, parts, timeoutMs) {
     return fetchJson(def.url(parts), timeoutMs || TIMEOUT_MS)
       .then(function (data) {
-        var raw = def.parse(data);
+        var raw = def.parse(data, parts);
         return venueResult(def.venue, raw.bids, raw.asks);
       })
       .catch(function (err) {
@@ -269,7 +284,8 @@
       venue: v.venue, ok: v.ok, error: v.error, mid: v.mid,
       bids: v.bids.map(function (l) { return [l[0], l[1]]; }),
       asks: v.asks.map(function (l) { return [l[0], l[1]]; }),
-      bestBid: v.bestBid, bestAsk: v.bestAsk, spread: v.spread
+      bestBid: v.bestBid, bestAsk: v.bestAsk, spread: v.spread,
+      crossed: !!v.crossed, locked: !!v.locked, oneSided: !!v.oneSided
     };
   }
   function clearLastGood() { lastGoodBooks.clear(); }
@@ -290,7 +306,14 @@
      Empty-book contract: when no venue answers and no last-good book
      is young enough, bids/asks are [], bestBid/bestAsk/mid/spread are
      null (never 0), and `empty:true` + per-venue errors let the UI
-     show an honest empty state instead of a fake ladder. */
+     show an honest empty state instead of a fake ladder.
+     v4.5.1 (audit A8/B-H1): this is a SPOT book on every venue —
+     result.market is always "spot". Crossed venue books are excluded
+     and flagged (never trimmed into a fabricated spread); locked
+     and one-sided books are kept and flagged; bestBid/bestAsk/spread
+     are the raw included tops (spread may be <=0, flagged crossed/
+     locked), ladderSpread is the binned-ladder spread, and
+     imbalanceScope states imbalance covers displayed bins only. */
   async function aggregatedDepth(symbol, opts) {
     opts = opts || {};
     var parts = parseSymbol(symbol);
@@ -306,9 +329,15 @@
         var v = result.status === "fulfilled" ? result.value
           : failedVenue(VENUES[i].venue, result.reason);
         var key = parts.symbol + "|" + v.venue;
-        if (v.ok) {
+        if (v.ok && !v.crossed) {
           lastGoodBooks.set(key, { book: cloneBook(v), at: now });
           v.stale = false; v.fresh = true; v.ageMs = 0;
+          return v;
+        }
+        if (v.ok && v.crossed) {
+          /* Flagged and excluded below; never merged, never stored. */
+          v.stale = false; v.fresh = true; v.ageMs = 0;
+          v.excluded = true; v.excludeReason = "crossed book";
           return v;
         }
         var last = opts.freshOnly ? null : lastGoodBooks.get(key);
@@ -323,11 +352,16 @@
         v.stale = false; v.fresh = false; v.ageMs = null;
         return v;
       });
-      var okVenues = venues.filter(function (v) { return v.ok; });
-      /* Median mid from fresh venues when any answered, so stale
-         books are judged against current prices, not their own. */
-      var freshVenues = okVenues.filter(function (v) { return v.fresh; });
-      var mids = (freshVenues.length ? freshVenues : okVenues)
+      var okVenues = venues.filter(function (v) { return v.ok && !v.crossed; });
+      var venuesAnswered = venues.filter(function (v) { return v.ok; }).length;
+      /* Median mid from fresh TWO-SIDED venues when any answered, so
+         stale books are judged against current prices and one-sided
+         tops (mid = top) cannot mutually outlier-exclude each other. */
+      var freshTwoSided = okVenues.filter(function (v) { return v.fresh && !v.oneSided; });
+      var twoSided = okVenues.filter(function (v) { return !v.oneSided; });
+      var midPool = freshTwoSided.length ? freshTwoSided
+        : twoSided.length ? twoSided : okVenues;
+      var mids = midPool
         .map(function (v) { return v.mid; })
         .filter(function (m) { return isFinite(m) && m > 0; })
         .sort(function (a, b) { return a - b; });
@@ -336,11 +370,19 @@
         var half = Math.floor(mids.length / 2);
         mid = clean(mids.length % 2 ? mids[half] : (mids[half - 1] + mids[half]) / 2);
       }
-      /* Exclude stale/outlier venues whose mid deviates >0.04% from the
-         median mid, so one lagging book cannot cross the aggregate. */
+      /* Exclude outlier two-sided venues whose mid deviates >0.04%
+         from the median mid. One-sided venues are kept unless their
+         top crosses the median mid by >0.04% on the wrong side;
+         with no two-sided venue there is no reliable mid to judge
+         against, so one-sided books are all kept (flagged). */
       var binVenues = okVenues.filter(function (v) {
-        var keep = !mid || Math.abs(v.mid - mid) / mid <= 0.0004;
-        if (!keep) v.excluded = true;
+        var keep;
+        if (!mid || !twoSided.length) keep = true;
+        else if (v.oneSided) {
+          keep = v.bestBid !== null ? v.bestBid <= mid * 1.0004
+                                     : v.bestAsk >= mid * 0.9996;
+        } else keep = Math.abs(v.mid - mid) / mid <= 0.0004;
+        if (!keep) { v.excluded = true; v.excludeReason = "outlier vs median mid"; }
         return keep;
       });
       var binWidth = null;
@@ -349,41 +391,43 @@
           ? mid * opts.rangePct / levels
           : mid * 0.0001;
       }
-      /* Trim levels that cross the median mid (cross-venue dislocation
-         noise) so the aggregated ladder never shows a crossed book. */
+      /* Binned ladder: bids at/below mid, asks at/above mid, so a
+         locked book (bid==ask==mid) keeps both tops instead of
+         being dropped by strict filters. Cross-venue crossed tops
+         are flagged on the result, not trimmed into a fake spread. */
       var bids = binWidth ? binLevels(binVenues, "bids", binWidth, true, levels)
-        .filter(function (l) { return l[0] < mid; }) : [];
+        .filter(function (l) { return !twoSided.length || l[0] <= mid; }) : [];
       var asks = binWidth ? binLevels(binVenues, "asks", binWidth, false, levels)
-        .filter(function (l) { return l[0] > mid; }) : [];
+        .filter(function (l) { return !twoSided.length || l[0] >= mid; }) : [];
       if (mid && opts.rangePct > 0) {
         bids = bids.filter(function (l) { return l[0] >= mid * (1 - opts.rangePct); });
         asks = asks.filter(function (l) { return l[0] <= mid * (1 + opts.rangePct); });
       }
-      /* Best bid/ask from raw venue tops (unbinned): bin edges can
-         collapse to mid and would report a fake zero spread. */
+      /* Best bid/ask = raw included venue tops (unbinned), reported
+         as-is: a crossed/locked aggregate is flagged, never trimmed
+         into a fabricated positive spread (audit A8). */
       var rawBids = binVenues.map(function (v) { return v.bestBid; })
         .filter(function (p) { return p !== null; });
       var rawAsks = binVenues.map(function (v) { return v.bestAsk; })
         .filter(function (p) { return p !== null; });
-      /* Trimmed to the median mid: a lagging venue's top can cross
-         another venue's top, and a negative aggregated spread would
-         be a dislocation artifact, not a tradable quote. */
-      var bidsAtOrBelowMid = rawBids.filter(function (p) { return !mid || p < mid; });
-      var asksAtOrAboveMid = rawAsks.filter(function (p) { return !mid || p > mid; });
-      var bestBid = bidsAtOrBelowMid.length ? Math.max.apply(null, bidsAtOrBelowMid)
-        : (bids.length ? bids[0][0] : null);
-      var bestAsk = asksAtOrAboveMid.length ? Math.min.apply(null, asksAtOrAboveMid)
-        : (asks.length ? asks[0][0] : null);
+      var bestBid = rawBids.length ? Math.max.apply(null, rawBids) : null;
+      var bestAsk = rawAsks.length ? Math.min.apply(null, rawAsks) : null;
+      var ladderBestBid = bids.length ? bids[0][0] : null;
+      var ladderBestAsk = asks.length ? asks[0][0] : null;
       var bidVol = bids.reduce(function (a, l) { return a + l[1]; }, 0);
       var askVol = asks.reduce(function (a, l) { return a + l[1]; }, 0);
       var includedStale = binVenues.filter(function (v) { return v.stale; });
       var includedFresh = binVenues.filter(function (v) { return v.fresh; });
       return {
         symbol: parts.symbol,
+        market: "spot", /* every venue leg is a spot book (B-H1) */
         mid: mid,
         binWidth: binWidth,
         venues: venues,
         venuesLive: binVenues.length,
+        venuesAnswered: venuesAnswered,
+        crossedVenues: venues.filter(function (v) { return v.crossed; })
+          .map(function (v) { return v.venue; }),
         venuesFresh: includedFresh.length,
         venuesStale: includedStale.length,
         venuesTotal: venues.length,
@@ -396,26 +440,40 @@
         asks: asks,
         bestBid: bestBid,
         bestAsk: bestAsk,
+        crossed: bestBid !== null && bestAsk !== null && bestBid > bestAsk,
+        locked: bestBid !== null && bestAsk !== null && bestBid === bestAsk,
+        oneSided: !bids.length || !asks.length,
+        ladderBestBid: ladderBestBid,
+        ladderBestAsk: ladderBestAsk,
+        ladderSpread: ladderBestBid !== null && ladderBestAsk !== null
+          ? clean(ladderBestAsk - ladderBestBid) : null,
         spread: bestBid !== null && bestAsk !== null ? clean(bestAsk - bestBid) : null,
         spreadPct: bestBid !== null && bestAsk !== null && mid
           ? (bestAsk - bestBid) / mid * 100 : null,
         bidVol: clean(bidVol),
         askVol: clean(askVol),
         imbalance: bidVol + askVol > 0 ? bidVol / (bidVol + askVol) : null,
+        imbalanceScope: "displayed bins only (" + levels + " levels/side" +
+          (opts.rangePct > 0 ? ", ±" + (opts.rangePct * 100) + "% range"
+                             : ", 1bp bins") + ", spot venues merged)", 
         bidPct: bidVol + askVol > 0 ? bidVol / (bidVol + askVol) * 100 : null,
         askPct: bidVol + askVol > 0 ? askVol / (bidVol + askVol) * 100 : null,
         empty: !bids.length && !asks.length,
-        source: binVenues.length ? "live" : "unavailable",
+        source: !binVenues.length ? "unavailable"
+          : includedFresh.length ? "live" : "stale",
         updatedAt: now,
         ts: now
       };
     } catch (err) {
       return {
         symbol: parts.symbol,
+        market: "spot",
         mid: null,
         binWidth: null,
         venues: VENUES.map(function (def) { return failedVenue(def.venue, err); }),
         venuesLive: 0,
+        venuesAnswered: 0,
+        crossedVenues: [],
         venuesFresh: 0,
         venuesStale: 0,
         venuesTotal: VENUES.length,
@@ -428,11 +486,18 @@
         asks: [],
         bestBid: null,
         bestAsk: null,
+        crossed: false,
+        locked: false,
+        oneSided: true,
+        ladderBestBid: null,
+        ladderBestAsk: null,
+        ladderSpread: null,
         spread: null,
         spreadPct: null,
         bidVol: 0,
         askVol: 0,
         imbalance: null,
+        imbalanceScope: "displayed bins only (spot venues merged)",
         bidPct: null,
         askPct: null,
         empty: true,
@@ -446,6 +511,7 @@
   /* ---------- 2. whale trades ---------- */
 
   var lastWhaleVenueName = null;
+  var lastWhaleMarketName = null; /* "spot" | "futures" (audit B-H5) */
 
   function normalizeWhales(trades, minUsd) {
     return trades
@@ -458,6 +524,7 @@
           time: isFinite(t.time) ? t.time : 0,
           isBuyerMaker: !!t.isBuyerMaker,
           venue: t.venue,
+          market: t.market || null,
           _rawUsd: usd
         };
       })
@@ -520,14 +587,14 @@
         TIMEOUT_MS
       );
       if (!Array.isArray(data)) throw apiMessage(data, "unexpected Binance trades response");
-      lastWhaleVenueName = "Binance";
+      lastWhaleVenueName = "Binance"; lastWhaleMarketName = "spot";
       return normalizeWhales(data.map(function (t) {
         return {
           price: Number(t.p),
           qty: Number(t.q),
           time: Number(t.T),
           isBuyerMaker: !!t.m,
-          venue: "Binance"
+          venue: "Binance", market: "spot"
         };
       }), threshold);
     } catch (binanceErr) {
@@ -542,7 +609,7 @@
         if (!bybit || bybit.retCode !== 0 || !bybit.result || !Array.isArray(bybit.result.list)) {
           throw apiMessage(bybit, "Bybit trades unavailable");
         }
-        lastWhaleVenueName = "Bybit";
+        lastWhaleVenueName = "Bybit"; lastWhaleMarketName = "futures";
         return normalizeWhales(bybit.result.list.map(function (t) {
           return {
             price: Number(t.price),
@@ -550,31 +617,32 @@
             time: Number(t.time),
             /* Bybit side is the taker side. */
             isBuyerMaker: String(t.side).toLowerCase() === "sell",
-            venue: "Bybit"
+            venue: "Bybit", market: "futures" /* linear perp leg */
           };
         }), threshold);
       } catch (bybitErr) {
       try {
         var okx = await fetchJson(
-          "https://www.okx.com/api/v5/market/history-trades?instId=" + enc(parts.base + "-" + parts.quote) + "&limit=100",
+          "https://www.okx.com/api/v5/market/history-trades?instId=" + enc(okxBase(parts).base + "-" + parts.quote) + "&limit=100",
           TIMEOUT_MS
         );
         if (!okx || String(okx.code) !== "0" || !Array.isArray(okx.data)) {
           throw apiMessage(okx, "OKX trades unavailable");
         }
-        lastWhaleVenueName = "OKX";
+        lastWhaleVenueName = "OKX"; lastWhaleMarketName = "spot";
+        var mult = okxBase(parts).mult;
         return normalizeWhales(okx.data.map(function (t) {
           return {
-            price: Number(t.px),
-            qty: Number(t.sz),
+            price: Number(t.px) * mult,
+            qty: Number(t.sz) / mult,
             time: Number(t.ts),
             /* OKX side is the taker side: a taker sell means the buyer was maker. */
             isBuyerMaker: String(t.side).toLowerCase() === "sell",
-            venue: "OKX"
+            venue: "OKX", market: "spot"
           };
         }), threshold);
       } catch (okxErr) {
-        lastWhaleVenueName = null;
+        lastWhaleVenueName = null; lastWhaleMarketName = null;
         return [];
       }
       }
@@ -583,6 +651,9 @@
 
   function lastWhaleVenue() {
     return lastWhaleVenueName;
+  }
+  function lastWhaleMarket() {
+    return lastWhaleMarketName;
   }
 
   /* ---------- 3. liquidations (Binance futures force orders) ---------- */
@@ -660,7 +731,7 @@
           var qty = Number(order.q) > 0 ? Number(order.q) : Number(order.z);
           if (!(price > 0) || !(qty > 0)) return;
           emit({
-            symbol: eventSymbol,
+            symbol: eventSymbol, market: "futures", venue: "Binance",
             side: String(order.S || "").toUpperCase(),
             price: price,
             qty: qty,
@@ -699,6 +770,7 @@
     aggregateWhales: whaleBubbles,
     liquidations: liquidations,
     lastWhaleVenue: lastWhaleVenue,
+    lastWhaleMarket: lastWhaleMarket,
     clearLastGood: clearLastGood,
     venueNames: VENUES.map(function (v) { return v.venue; }),
     _internals: {

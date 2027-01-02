@@ -137,5 +137,39 @@ ok("confluenceScore", I.confluenceScore([true, false, true, true]) === 3);
   ok("missing inputs never vote bullish", I.confluenceScore(missing) === 0);
 }
 
+
+/* v4.5.1 audit A9: monotonic series must not manufacture Cipher B
+   crosses/dots from float noise (1e-9 deadband). */
+{
+  const up = Array.from({ length: 300 }, (_, i) => {
+    const c = 100 + i;
+    return { time: i, open: c - 0.5, high: c + 0.5, low: c - 0.5, close: c, volume: 10 };
+  });
+  const down = Array.from({ length: 300 }, (_, i) => {
+    const c = 400 - i;
+    return { time: i, open: c + 0.5, high: c + 0.5, low: c - 0.5, close: c, volume: 10 };
+  });
+  const cbUp = I.cipherB(up), cbDown = I.cipherB(down);
+  ok("A9 monotonic up: no spurious dots", cbUp.dots.every(d => d === null));
+  ok("A9 monotonic down: no spurious dots", cbDown.dots.every(d => d === null));
+  ok("A9 monotonic: no noise crosses in tail",
+    cbUp.crosses.every(x => x.index < 60) && cbDown.crosses.every(x => x.index < 60));
+}
+/* v4.5.1 audit A10: CVD points after an unknown taker bar stay null. */
+{
+  const kl2 = [
+    { time: 0, close: 100, volume: 10, takerBuy: 7 },
+    { time: 1, close: 100, volume: 10, takerBuy: null },
+    { time: 2, close: 100, volume: 10, takerBuy: 8 },
+    { time: 3, close: 100, volume: 10, takerBuy: 5 }
+  ];
+  const cvd = I.cvdFromKlines(kl2);
+  ok("A10 CVD before gap accumulates", cvd.points[0].cvd === 4);
+  ok("A10 CVD unknown bar null", cvd.points[1].delta === null && cvd.points[1].cvd === null);
+  ok("A10 CVD after gap stays null, delta known",
+    cvd.points[2].delta === 6 && cvd.points[2].cvd === null &&
+    cvd.points[3].cvd === null && cvd.complete === false && cvd.cvd === null);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

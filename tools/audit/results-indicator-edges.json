@@ -1,0 +1,193 @@
+{
+ "ema_leading_nulls": [
+  null,
+  null,
+  null,
+  null,
+  2,
+  3,
+  4
+ ],
+ "ema_mid_null": [
+  null,
+  null,
+  2,
+  3,
+  null,
+  null,
+  null,
+  11,
+  12
+ ],
+ "ema_period1": [
+  5,
+  null,
+  7
+ ],
+ "ema_period_gt_len": [
+  null,
+  null
+ ],
+ "sma_mid_null": [
+  null,
+  null,
+  2,
+  null,
+  null,
+  null,
+  5
+ ],
+ "rsi_too_short": [
+  null,
+  null,
+  null
+ ],
+ "rsi_flat_last": 50,
+ "rsi_up_last": 100,
+ "rsi_down_last": 0,
+ "true_ranges_gap": [
+  2,
+  11
+ ],
+ "atr_short": [
+  null
+ ],
+ "vwap_zero_vol_prefix": [
+  null,
+  null,
+  20
+ ],
+ "vwap_anchor_beyond": [
+  null,
+  null,
+  null
+ ],
+ "vwap_anchor_negative": [
+  null,
+  null,
+  20
+ ],
+ "vwap_all_zero_vol": [
+  null,
+  null
+ ],
+ "cvd_klines_null_mid": {
+  "points": [
+   {
+    "time": 0,
+    "delta": 60,
+    "cvd": 60
+   },
+   {
+    "time": 3600000,
+    "delta": null,
+    "cvd": null
+   },
+   {
+    "time": 7200000,
+    "delta": -40,
+    "cvd": 20
+   }
+  ],
+  "cvd": null,
+  "complete": false,
+  "usd": false
+ },
+ "cvd_klines_empty": {
+  "points": [],
+  "cvd": 0,
+  "complete": true,
+  "usd": false
+ },
+ "cvd_trades_unsorted": {
+  "points": [
+   {
+    "time": 1000,
+    "price": 10,
+    "delta": 20,
+    "cvd": 20
+   },
+   {
+    "time": 2000,
+    "price": 10,
+    "delta": 10,
+    "cvd": 30
+   },
+   {
+    "time": 3000,
+    "price": 10,
+    "delta": -10,
+    "cvd": 20
+   }
+  ],
+  "cvd": 20,
+  "buyVolume": 30,
+  "sellVolume": 10,
+  "delta": 20,
+  "usd": true
+ },
+ "cvd_trades_empty": {
+  "points": [],
+  "cvd": 0,
+  "buyVolume": 0,
+  "sellVolume": 0,
+  "delta": 0,
+  "usd": true
+ },
+ "cipher_flat_40": {
+  "wt1_first_nonnull": 27,
+  "wt2_first_nonnull": 29,
+  "money_flow_first_nonnull": -1,
+  "dots": 0
+ },
+ "cipher_10_bars": {
+  "wt1_nonnull": 0,
+  "wt2_nonnull": 0,
+  "money_flow_nonnull": 0
+ },
+ "cipher_monotonic_up": {
+  "crosses": [
+   {
+    "index": 31,
+    "type": "buy",
+    "wt1": 66.66666666666653,
+    "wt2": 66.6666666666665,
+    "zone": "overbought"
+   },
+   {
+    "index": 35,
+    "type": "sell",
+    "wt1": 66.66666666666667,
+    "wt2": 66.66666666666669,
+    "zone": "overbought"
+   }
+  ],
+  "dots": [
+   [
+    35,
+    "sell"
+   ]
+  ],
+  "wt1_last": 66.66666666666669,
+  "wt2_last": 66.66666666666673
+ },
+ "cipher_monotonic_down": {
+  "crosses": [
+   {
+    "index": 36,
+    "type": "buy",
+    "wt1": -66.66666666666664,
+    "wt2": -66.66666666666666,
+    "zone": "oversold"
+   }
+  ],
+  "dots": [
+   [
+    36,
+    "buy"
+   ]
+  ],
+  "wt1_last": -66.66666666666663,
+  "wt2_last": -66.6666666666667
+ }
+}

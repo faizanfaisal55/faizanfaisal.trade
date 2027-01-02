@@ -374,6 +374,223 @@ const failAll = [
     hExpired.demo === true && hExpired.stale === false);
   delete global.localStorage;
 
+
+  /* ---------- v4.5.1 audit A1-A8/A10, B-H1/H2/H4/H5 ---------- */
+  const failBinBybit = [
+    { match: "api.binance.com", reply: new Error("binance down") },
+    { match: "fapi.binance.com", reply: new Error("binance fut down") },
+    { match: "api.bybit.com", reply: new Error("bybit down") }
+  ];
+  /* A1: OKX spot ticker units — vol24h base, volCcy24h quote. */
+  reset();
+  mockFetch([...failBinBybit,
+    { match: "okx.com/api/v5/market/ticker?", reply: { code: "0", data: [{
+      instId: "BTC-USDT", last: "100", open24h: "99", vol24h: "10",
+      volCcy24h: "1000", high24h: "101", low24h: "98" }] } }]);
+  const okxSpotTick = await A.ticker24("BTCUSDT", "spot");
+  ok("A1 OKX spot ticker units", okxSpotTick.source === "okx" &&
+    okxSpotTick.volume === 10 && okxSpotTick.quoteVolume === 1000);
+  /* A1: OKX futures ticker — volCcy24h base, quote approx base*last. */
+  reset();
+  mockFetch([...failBinBybit,
+    { match: "okx.com/api/v5/market/ticker?", reply: { code: "0", data: [{
+      instId: "BTC-USDT-SWAP", last: "100", open24h: "99", vol24h: "1000",
+      volCcy24h: "10", high24h: "101", low24h: "98" }] } }]);
+  const okxFutTick = await A.ticker24("BTCUSDT", "futures");
+  ok("A1 OKX futures ticker units", okxFutTick.volume === 10 &&
+    okxFutTick.quoteVolume === 1000);
+  /* A1: OKX spot all-tickers units. */
+  reset();
+  mockFetch([...failBinBybit,
+    { match: "okx.com/api/v5/market/tickers?instType=SPOT", reply: { code: "0", data: [{
+      instId: "BTC-USDT", last: "100", open24h: "99", vol24h: "10",
+      volCcy24h: "1000", high24h: "101", low24h: "98" }] } }]);
+  const okxAll = await A.allTickers24("spot");
+  ok("A1 OKX spot allTickers units", okxAll.source === "okx" &&
+    okxAll[0].volume === 10 && okxAll[0].quoteVolume === 1000);
+
+  /* A5: 1000x mapping + scaling, 1INCH untouched. */
+  ok("A5 okxInst 1000PEPE futures", A._internals.okxInst("1000PEPEUSDT", "futures") === "PEPE-USDT-SWAP");
+  ok("A5 okxInst 1000PEPE spot", A._internals.okxInst("1000PEPEUSDT", "spot") === "PEPE-USDT");
+  ok("A5 okxScale 1INCH untouched", A._internals.okxScale("1INCHUSDT").mult === 1);
+  reset();
+  mockFetch([...failBinBybit,
+    { match: "okx.com/api/v5/market/ticker?", reply: { code: "0", data: [{
+      instId: "PEPE-USDT-SWAP", last: "0.00001", open24h: "0.000009",
+      vol24h: "5000000", volCcy24h: "2000000", high24h: "0.000011", low24h: "0.000008" }] } }]);
+  const pepeTick = await A.ticker24("1000PEPEUSDT", "futures");
+  ok("A5 OKX 1000PEPE price scaled x1000, base qty /1000, USD same",
+    near(pepeTick.lastPrice, 0.01, 1e-12) && near(pepeTick.volume, 2000, 1e-9) &&
+    near(pepeTick.quoteVolume, 20, 1e-9));
+
+  /* A2/A3: OKX futures trades/depth contracts -> base via ctVal. */
+  const okxInstRoute = { match: "okx.com/api/v5/public/instruments",
+    reply: { code: "0", data: [{ instId: "BTC-USDT-SWAP", ctVal: "0.01", ctValCcy: "BTC" }] } };
+  reset();
+  mockFetch([...failBinBybit, okxInstRoute,
+    { match: "okx.com/api/v5/market/history-trades", reply: { code: "0", data: [
+      { px: "100", sz: "200", ts: "1735689600000", side: "buy" }] } }]);
+  const okxTrades = await A.aggTrades("BTCUSDT", 500, { market: "futures" });
+  ok("A2 OKX futures aggTrades contracts->base", okxTrades.source === "okx" &&
+    near(okxTrades[0].qty, 2, 1e-12) && okxTrades.qtyUnit === "base");
+  ok("A2 OKX history-trades limit clamped to 100",
+    calls.some(u => u.includes("history-trades") && u.includes("limit=100")));
+  reset();
+  mockFetch([...failBinBybit, okxInstRoute,
+    { match: "okx.com/api/v5/market/books", reply: { code: "0", data: [{
+      bids: [["99", "300"]], asks: [["101", "100"]] }] } }]);
+  const okxDepth = await A.depth("BTCUSDT", 50, "futures");
+  ok("A3 OKX futures depth contracts->base", okxDepth.source === "okx" &&
+    near(okxDepth.bids[0][1], 3, 1e-12) && near(okxDepth.asks[0][1], 1, 1e-12) &&
+    okxDepth.qtyUnit === "base" && okxDepth.market === "futures");
+  /* Unknown ctVal fails honestly to labeled demo, never contracts-as-base. */
+  reset();
+  mockFetch([...failBinBybit,
+    { match: "okx.com/api/v5/public/instruments", reply: { code: "0", data: [] } },
+    { match: "okx.com/api/v5/market/history-trades", reply: { code: "0", data: [
+      { px: "100", sz: "200", ts: "1735689600000", side: "buy" }] } }]);
+  const noCt = await A.aggTrades("BTCUSDT", 500, { market: "futures" });
+  ok("A2 unknown ctVal -> labeled demo", noCt.source === "demo");
+
+  /* A4 + funding interval: OKX fundingTime is upcoming settlement. */
+  reset();
+  mockFetch([...failBinBybit,
+    { match: "okx.com/api/v5/public/funding-rate", reply: { code: "0", data: [{
+      instId: "BTC-USDT-SWAP", fundingRate: "0.0002",
+      fundingTime: "1735689600000", nextFundingTime: "1735704000000" }] } }]);
+  const okxFund = await A.fundingRate("BTCUSDT");
+  ok("A4 OKX funding uses fundingTime + derived 4h interval",
+    okxFund.nextFundingTime === 1735689600000 && okxFund.fundingIntervalHours === 4);
+  /* Binance funding interval from /fundingInfo; unknown stays null. */
+  reset();
+  mockFetch([
+    { match: "fapi.binance.com/fapi/v1/fundingInfo", reply: [
+      { symbol: "BTCUSDT", fundingIntervalHours: 4 }] },
+    { match: "fapi.binance.com/fapi/v1/premiumIndex?symbol=", reply: {
+      symbol: "BTCUSDT", markPrice: "100", indexPrice: "99",
+      lastFundingRate: "0.0001", nextFundingTime: 1735689600000 } }]);
+  const binFund = await A.fundingRate("BTCUSDT");
+  ok("funding interval from Binance fundingInfo", binFund.fundingIntervalHours === 4);
+  reset();
+  mockFetch([
+    { match: "fapi.binance.com/fapi/v1/fundingInfo", reply: [] },
+    { match: "fapi.binance.com/fapi/v1/premiumIndex?symbol=", reply: {
+      symbol: "ETHUSDT", markPrice: "100", indexPrice: "99",
+      lastFundingRate: "0.0001", nextFundingTime: 1735689600000 } }]);
+  const binFund2 = await A.fundingRate("ETHUSDT");
+  ok("unknown funding interval stays null (never assumed 8h)",
+    binFund2.fundingIntervalHours === null);
+
+  /* A10c: depth sorts/merges/drops zero qty; Binance futures limit enum. */
+  reset();
+  mockFetch([{ match: "fapi.binance.com/fapi/v1/depth", reply: {
+    bids: [["99", "1"], ["100", "2"], ["100", "3"], ["98", "0"]],
+    asks: [["102", "1"], ["101", "1"]] } }]);
+  const sortedDepth = await A.depth("BTCUSDT", 37, "futures");
+  ok("A10 depth sorted/merged/zero-dropped",
+    sortedDepth.bestBid === 100 && near(sortedDepth.bids[0][1], 5, 1e-12) &&
+    sortedDepth.bestAsk === 101 && sortedDepth.bids.length === 2);
+  ok("A10 Binance futures depth limit snapped to enum 50",
+    calls.some(u => u.includes("/depth?") && u.includes("limit=50")));
+  const normed = A._internals.normDepthLevels([["5", "1"], ["7", "2"], ["7", "1"], ["6", "0"]], true, 50);
+  ok("A10 normDepthLevels direct", normed[0][0] === 7 && normed[0][1] === 3 && normed.length === 2);
+
+  /* A10b: bare openInterest null on demo; info keeps labeled value. */
+  reset(); A.setForceDemo(true);
+  ok("A10 openInterest demo -> null", (await A.openInterest("BTCUSDT")) === null);
+  const oiInfo = await A.openInterestInfo("BTCUSDT");
+  ok("A10 openInterestInfo demo labeled", oiInfo.source === "demo" &&
+    oiInfo.demo === true && oiInfo.openInterest > 0);
+  A.setForceDemo(false);
+
+  /* B-H2: klines bare-string opts actually mean futures. */
+  reset();
+  mockFetch([{ match: "fapi.binance.com/fapi/v1/klines", reply: [
+    [1735689600000, "100", "101", "99", "100.5", "10", 1735689659999, "1000", 5, "6", "600"]] }]);
+  const futK = await A.klines("BTCUSDT", "1m", 1, "futures");
+  ok("B-H2 klines string opts = futures", futK.market === "futures" &&
+    futK.source === "binance" && calls.some(u => u.includes("fapi.binance.com")));
+
+  /* B-H4: aggTradesRange cap keeps newest; demo never complete. */
+  reset();
+  const T0 = 1735689600000;
+  mockFetch([{ match: "fapi.binance.com/fapi/v1/aggTrades", reply: url => {
+    const m = url.match(/startTime=(\d+)/);
+    const start = m ? +m[1] : T0;
+    return Array.from({ length: 10 }, (_, i) => ({
+      a: start + i, p: "100", q: "1", T: start + i * 1000, m: false }));
+  } }]);
+  const capped = await A.aggTradesRange("BTCUSDT", T0, T0 + 2 * 3600000,
+    { market: "futures", maxTrades: 15 });
+  ok("B-H4 cap keeps newest trades", capped.length === 15 &&
+    capped[capped.length - 1].time >= T0 + 3600000 && capped.complete === false &&
+    capped.capped === true);
+  reset(); A.setForceDemo(true);
+  const demoRange = await A.aggTradesRange("BTCUSDT", T0, T0 + 3600000, { market: "futures" });
+  ok("B-H4 demo tape complete=false", demoRange.source === "demo" && demoRange.complete === false);
+  A.setForceDemo(false);
+
+  /* A8/B-H1: aggregatedDepth crossed excluded, locked kept, spot label. */
+  const aggBook = (bids, asks) => ({ bids, asks });
+  const crossedRoutes = [
+    { match: "api.binance.com", reply: aggBook([["99.99", "1"]], [["100.01", "1"]]) },
+    { match: "api.bybit.com", reply: { retCode: 0, result: { b: [["100.05", "5"]], a: [["100.01", "5"]] } } },
+    { match: "https://", reply: new Error("down") }
+  ];
+  reset(); mockFetch(crossedRoutes);
+  const aggCross = await X.aggregatedDepth("BTCUSDT");
+  ok("A8 crossed venue excluded+flagged, no fabricated spread",
+    aggCross.market === "spot" && aggCross.crossedVenues.includes("Bybit") &&
+    !aggCross.includedVenues.includes("Bybit") && aggCross.bestBid === 99.99 &&
+    near(aggCross.spread, 0.02, 1e-9) && /displayed bins only/.test(aggCross.imbalanceScope));
+  reset();
+  mockFetch([
+    { match: "api.binance.com", reply: aggBook([["100", "1"]], [["100", "1"]]) },
+    { match: "https://", reply: new Error("down") }]);
+  const aggLocked = await X.aggregatedDepth("BTCUSDT");
+  ok("A8 locked book kept, spread 0 flagged",
+    aggLocked.locked === true && aggLocked.spread === 0 && aggLocked.bids.length >= 1);
+  reset();
+  mockFetch([
+    { match: "api.binance.com", reply: aggBook([["99.99", "1"]], []) },
+    { match: "api.bybit.com", reply: { retCode: 0, result: { b: [], a: [["100.01", "1"]] } } },
+    { match: "https://", reply: new Error("down") }]);
+  const aggOne = await X.aggregatedDepth("BTCUSDT");
+  ok("A8 one-sided venues kept+flagged per venue",
+    aggOne.includedVenues.length === 2 &&
+    aggOne.venues.filter(v => v.oneSided).length === 2 &&
+    aggOne.bestBid === 99.99 && aggOne.bestAsk === 100.01);
+
+  /* B-H5: whale rows carry venue+market on every leg. */
+  reset();
+  mockFetch([{ match: "api.binance.com/api/v3/aggTrades", reply: [
+    { p: "100", q: "2000", T: T0, m: false }] }]);
+  const wBin = await X.whaleTrades("BTCUSDT", 100000);
+  ok("B-H5 whale Binance spot labeled", wBin.length === 1 &&
+    wBin[0].venue === "Binance" && wBin[0].market === "spot" &&
+    X.lastWhaleMarket() === "spot");
+  reset();
+  mockFetch([
+    { match: "api.binance.com", reply: new Error("down") },
+    { match: "api.bybit.com/v5/market/recent-trade", reply: { retCode: 0, result: { list: [
+      { price: "100", size: "2000", time: String(T0), side: "Buy" }] } } }]);
+  const wByb = await X.whaleTrades("BTCUSDT", 100000);
+  ok("B-H5 whale Bybit futures labeled", wByb.length === 1 &&
+    wByb[0].venue === "Bybit" && wByb[0].market === "futures" &&
+    X.lastWhaleMarket() === "futures");
+
+  /* Refresh cache clearing: keepHero preserves hero stickiness. */
+  reset();
+  mockFetch([
+    { match: "api.bybit.com/v5/market/tickers", reply: bybitTicker },
+    { match: "api.bybit.com/v5/market/orderbook", reply: bybitBook }]);
+  const heroBefore = await A.heroFeed("BTCUSDT");
+  A.clearCache({ keepHero: true });
+  mockFetch([{ match: "https://", reply: new Error("all down") }]);
+  const heroAfter = await A.heroFeed("BTCUSDT", { timeoutMs: 60 });
+  ok("clearCache keepHero preserves last-good hero",
+    heroBefore.demo === false && heroAfter.stale === true && heroAfter.demo === false);
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR", e); process.exit(1); });

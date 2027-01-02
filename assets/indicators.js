@@ -614,10 +614,15 @@
     const moneyFlow = sma(mfRaw, 60).map(v => (v === null ? null : v - 2.5));
     const dots = new Array(klines.length).fill(null);
     const crosses = [];
+    /* 1e-9 deadband (v4.5.1, audit A9): on a monotonic series wt1/wt2
+       converge to equality and float noise (~1e-14) manufactured
+       crosses/dots. A cross must clear the deadband on the new side. */
+    const EPS = 1e-9;
     for (let i = 1; i < klines.length; i++) {
       if (wt1[i] === null || wt2[i] === null || wt1[i - 1] === null || wt2[i - 1] === null) continue;
-      const crossUp = wt1[i - 1] <= wt2[i - 1] && wt1[i] > wt2[i];
-      const crossDown = wt1[i - 1] >= wt2[i - 1] && wt1[i] < wt2[i];
+      const prevDiff = wt1[i - 1] - wt2[i - 1], diff = wt1[i] - wt2[i];
+      const crossUp = prevDiff <= EPS && diff > EPS;
+      const crossDown = prevDiff >= -EPS && diff < -EPS;
       if (crossUp) {
         crosses.push({ index: i, type: "buy", wt1: wt1[i], wt2: wt2[i], zone: wt2[i] <= os ? "oversold" : wt2[i] >= ob ? "overbought" : "neutral" });
         if (wt2[i] <= os) dots[i] = "buy";
@@ -657,7 +662,11 @@
 
   /* CVD from candles via taker-buy volume. Candles without takerBuy
      (null) produce null points and complete=false — the delta is
-     unknown there, never estimated from candle shape. */
+     unknown there, never estimated from candle shape. Points AFTER
+     an unknown bar also stay cvd:null (v4.5.1, audit A10): resuming
+     accumulation would silently exclude the unknown bar and show a
+     wrong cumulative level to anyone plotting points directly.
+     Per-bar delta is still reported where it is known. */
   function cvdFromKlines(klines, opts = {}) {
     const usd = !!opts.usd;
     let cvd = 0, complete = true;
@@ -666,6 +675,7 @@
       if (!isNum(tb)) { complete = false; return { time: c.time, delta: null, cvd: null }; }
       let delta = 2 * tb - +c.volume;
       if (usd) delta *= +c.close;
+      if (!complete) return { time: c.time, delta, cvd: null };
       cvd += delta;
       return { time: c.time, delta, cvd };
     });

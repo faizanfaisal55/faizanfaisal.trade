@@ -1,0 +1,468 @@
+{
+ "generated_at_utc": "2027-01-02T16:05:40.473Z",
+ "klines_futures_1h_limit350": {
+  "source": "okx",
+  "n": 350,
+  "first": {
+   "time": 1797649200000,
+   "close": 46911.8
+  },
+  "last": {
+   "time": 1798905600000,
+   "close": 46950,
+   "volume": 1161.7294,
+   "takerBuy": null
+  },
+  "takerBuy_null_count": 350,
+  "monotonic_time": true,
+  "duplicate_times": 0
+ },
+ "klines_spot_1h_limit50": {
+  "source": "okx",
+  "n": 50,
+  "first": {
+   "time": 1798729200000,
+   "close": 49646.5
+  },
+  "last": {
+   "time": 1798905600000,
+   "close": 46973.5,
+   "volume": 60.91552076,
+   "takerBuy": null
+  },
+  "takerBuy_null_count": 50,
+  "monotonic_time": true,
+  "duplicate_times": 0
+ },
+ "klines_futures_1d_limit10": {
+  "source": "okx",
+  "n": 10,
+  "first": {
+   "time": 1798070400000,
+   "close": 49185.4
+  },
+  "last": {
+   "time": 1798848000000,
+   "close": 46926.1,
+   "volume": 91289.8941,
+   "takerBuy": null
+  },
+  "takerBuy_null_count": 10,
+  "monotonic_time": true,
+  "duplicate_times": 0
+ },
+ "klines_futures_3d_limit10": {
+  "source": "okx",
+  "n": 10,
+  "first": {
+   "time": 1796515200000,
+   "close": 47301.1
+  },
+  "last": {
+   "time": 1798848000000,
+   "close": 46921.6,
+   "volume": 91291.0161,
+   "takerBuy": null
+  },
+  "takerBuy_null_count": 10,
+  "monotonic_time": true,
+  "duplicate_times": 0
+ },
+ "ticker24_spot": {
+  "source": "okx",
+  "symbol": "BTCUSDT",
+  "lastPrice": 46946.2,
+  "priceChangePercent": -4.356949605580562,
+  "volume": 388204377.58618164,
+  "quoteVolume": 18224720351036.4,
+  "highPrice": 49401,
+  "lowPrice": 46096.7,
+  "stale": false
+ },
+ "ticker24_futures": {
+  "source": "okx",
+  "symbol": "BTCUSDT",
+  "lastPrice": 46918.7,
+  "priceChangePercent": -4.368943912013734,
+  "volume": 146517.3581,
+  "quoteVolume": 6874403969.48647,
+  "highPrice": 49392.2,
+  "lowPrice": 46055,
+  "stale": false
+ },
+ "allTickers_spot": {
+  "source": "okx",
+  "n": 505,
+  "btc": {
+   "symbol": "BTCUSDT",
+   "lastPrice": 46944.9,
+   "priceChangePercent": -4.3595980833170405,
+   "volume": 388204378.5945581,
+   "quoteVolume": 18224215732683.67,
+   "highPrice": 49401,
+   "lowPrice": 46096.7,
+   "stale": false
+  },
+  "top_by_quoteVolume": [
+   {
+    "symbol": "BTCUSDT",
+    "lastPrice": 46944.9,
+    "quoteVolume": 18224215732683.67
+   },
+   {
+    "symbol": "ETHUSDT",
+    "lastPrice": 1499.07,
+    "quoteVolume": 277742195862.27277
+   },
+   {
+    "symbol": "ZECUSDT",
+    "lastPrice": 916.51,
+    "quoteVolume": 69886943912.71284
+   }
+  ]
+ },
+ "allTickers_futures": {
+  "source": "okx",
+  "n": 559,
+  "btc": {
+   "symbol": "BTCUSDT",
+   "lastPrice": 46926.9,
+   "priceChangePercent": -4.352230434020477,
+   "volume": 146523.8291,
+   "quoteVolume": 6875909075.79279,
+   "highPrice": 49392.2,
+   "lowPrice": 46055,
+   "stale": false
+  }
+ },
+ "depth_spot": {
+  "source": "okx",
+  "bestBid": 46963.9,
+  "bestAsk": 46964,
+  "mid": 46963.95,
+  "spread": 0.09999999999854481,
+  "bid_levels": 50,
+  "ask_levels": 50,
+  "top_bid": [
+   46963.9,
+   0.216742
+  ],
+  "top_ask": [
+   46964,
+   0.4922649
+  ]
+ },
+ "depth_futures": {
+  "source": "okx",
+  "bestBid": 46943.5,
+  "bestAsk": 46943.6,
+  "mid": 46943.55,
+  "spread": 0.09999999999854481,
+  "bid_levels": 50,
+  "ask_levels": 50,
+  "top_bid": [
+   46943.5,
+   1166.24
+  ],
+  "top_ask": [
+   46943.6,
+   26.61
+  ]
+ },
+ "aggTrades_futures": {
+  "source": "okx",
+  "n": 100,
+  "first": {
+   "price": 46947.4,
+   "qty": 0.01,
+   "time": 1798905951917,
+   "isBuyerMaker": false
+  },
+  "last": {
+   "price": 46948,
+   "qty": 1.47,
+   "time": 1798905951978,
+   "isBuyerMaker": true
+  },
+  "sorted_asc": true
+ },
+ "aggTrades_spot": {
+  "source": "okx",
+  "n": 100,
+  "first": {
+   "price": 46939.5,
+   "qty": 0.00021,
+   "time": 1798905936377,
+   "isBuyerMaker": false
+  },
+  "last": {
+   "price": 46970,
+   "qty": 0.001,
+   "time": 1798905951082,
+   "isBuyerMaker": false
+  }
+ },
+ "fundingRate": {
+  "symbol": "BTCUSDT",
+  "lastFundingRate": 0.0000206595950946,
+  "nextFundingTime": 1798963200000,
+  "markPrice": null,
+  "indexPrice": null,
+  "source": "okx"
+ },
+ "openInterestInfo": {
+  "symbol": "BTCUSDT",
+  "openInterest": 33638.27340000014,
+  "source": "okx"
+ },
+ "futuresMeta": {
+  "source": "okx",
+  "n": 556,
+  "btc": {
+   "symbol": "BTCUSDT",
+   "markPrice": 46950.4,
+   "indexPrice": null,
+   "lastFundingRate": null,
+   "nextFundingTime": null
+  },
+  "funding_null_count": 556
+ },
+ "symbols_futures": {
+  "source": "okx",
+  "n": 556,
+  "has_BTCUSDT": true,
+  "has_1000PEPEUSDT": false,
+  "pepe_like": [
+   "PEPEUSDT"
+  ]
+ },
+ "symbols_spot": {
+  "source": "okx",
+  "n": 502,
+  "has_BTCUSDT": true
+ },
+ "heroFeed": {
+  "venue": "okx",
+  "lastPrice": 46954,
+  "priceChangePercent": -4.296994427481849,
+  "fundingRate": 0.0000206595950946,
+  "openInterest_usd": 1578410455.9957864,
+  "volume24h": 6880596568.0266,
+  "bestBid": 46957,
+  "bestAsk": 46957.1,
+  "spread": 0.09999999999854481,
+  "bidQty": 8.073500000000001,
+  "askQty": 10.872399999999999,
+  "bidPct": 42.613441430599764,
+  "qtyUnit": "base",
+  "demo": false,
+  "stale": false,
+  "top_bid": [
+   46957,
+   1.7951
+  ],
+  "top_ask": [
+   46957.1,
+   6.419
+  ]
+ },
+ "tickerStrip": {
+  "source": "okx",
+  "venue": "okx",
+  "n": 10,
+  "rows": [
+   {
+    "symbol": "BTCUSDT",
+    "lastPrice": 46953.9
+   },
+   {
+    "symbol": "ETHUSDT",
+    "lastPrice": 1499.76
+   },
+   {
+    "symbol": "SOLUSDT",
+    "lastPrice": 57.22
+   },
+   {
+    "symbol": "BNBUSDT",
+    "lastPrice": 447.13
+   },
+   {
+    "symbol": "XRPUSDT",
+    "lastPrice": 0.7156
+   },
+   {
+    "symbol": "DOGEUSDT",
+    "lastPrice": 0.04345
+   },
+   {
+    "symbol": "ADAUSDT",
+    "lastPrice": 0.1179
+   },
+   {
+    "symbol": "LINKUSDT",
+    "lastPrice": 7.009
+   },
+   {
+    "symbol": "AVAXUSDT",
+    "lastPrice": 5.265
+   },
+   {
+    "symbol": "NEARUSDT",
+    "lastPrice": 2.527
+   }
+  ]
+ },
+ "aggregatedDepth": {
+  "source": "live",
+  "mid": 46973.135,
+  "bestBid": 46973.13,
+  "bestAsk": 46973.14,
+  "spread": 0.010000000002,
+  "spreadPct": 0.000021288764316108064,
+  "imbalance": 0.5076479738519247,
+  "bidPct": 50.76479738519247,
+  "bidVol": 65.6008827,
+  "askVol": 63.62426165,
+  "includedVenues": [
+   "OKX",
+   "Bitget",
+   "Gate",
+   "HTX"
+  ],
+  "venues": [
+   {
+    "venue": "Binance",
+    "ok": false,
+    "error": "HTTP 451: Service unavailable from a restricted location according to 'b. Eligibility' in https://www.binance.com/en/...",
+    "mid": null,
+    "bestBid": null,
+    "bestAsk": null,
+    "spread": null,
+    "excluded": false,
+    "stale": false
+   },
+   {
+    "venue": "Bybit",
+    "ok": false,
+    "error": "HTTP 403",
+    "mid": null,
+    "bestBid": null,
+    "bestAsk": null,
+    "spread": null,
+    "excluded": false,
+    "stale": false
+   },
+   {
+    "venue": "OKX",
+    "ok": true,
+    "error": null,
+    "mid": 46972.85,
+    "bestBid": 46972.8,
+    "bestAsk": 46972.9,
+    "spread": 0.0999999999985,
+    "excluded": false,
+    "stale": false
+   },
+   {
+    "venue": "Bitget",
+    "ok": true,
+    "error": null,
+    "mid": 46973.135,
+    "bestBid": 46973.13,
+    "bestAsk": 46973.14,
+    "spread": 0.010000000002,
+    "excluded": false,
+    "stale": false
+   },
+   {
+    "venue": "Gate",
+    "ok": true,
+    "error": null,
+    "mid": 46980.05,
+    "bestBid": 46980,
+    "bestAsk": 46980.1,
+    "spread": 0.0999999999985,
+    "excluded": false,
+    "stale": false
+   },
+   {
+    "venue": "HTX",
+    "ok": true,
+    "error": null,
+    "mid": 46968.875,
+    "bestBid": 46968.87,
+    "bestAsk": 46968.88,
+    "spread": 0.00999999999476,
+    "excluded": false,
+    "stale": false
+   },
+   {
+    "venue": "Coinbase",
+    "ok": true,
+    "error": null,
+    "mid": 46993.385,
+    "bestBid": 46971.12,
+    "bestAsk": 47015.65,
+    "spread": 44.53,
+    "excluded": true,
+    "stale": false
+   }
+  ],
+  "top_bid": [
+   46968.4376865,
+   2.52749276
+  ],
+  "top_ask": [
+   46977.8323135,
+   4.45731433
+  ],
+  "empty": false
+ },
+ "sources": {
+  "klines": {
+   "source": "okx",
+   "at": 1798905944791
+  },
+  "ticker24": {
+   "source": "okx",
+   "at": 1798905946345
+  },
+  "allTickers24": {
+   "source": "okx",
+   "at": 1798905949165
+  },
+  "depth": {
+   "source": "okx",
+   "at": 1798905950775
+  },
+  "aggTrades": {
+   "source": "okx",
+   "at": 1798905952270
+  },
+  "fundingRate": {
+   "source": "okx",
+   "at": 1798905952841
+  },
+  "openInterest": {
+   "source": "okx",
+   "at": 1798905953523
+  },
+  "futuresMeta": {
+   "source": "okx",
+   "at": 1798905954254
+  },
+  "symbols": {
+   "source": "okx",
+   "at": 1798905957076
+  },
+  "heroFeed": {
+   "source": "okx",
+   "at": 1798905957732
+  },
+  "tickerStrip": {
+   "source": "okx",
+   "at": 1798905958257
+  }
+ }
+}

@@ -1,6 +1,6 @@
 # Faizan Faisal Trades (FFT) — Crypto Order Flow Terminal
 
-**v4.5** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
+**v4.5.1** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
 Live preview: https://faizanfaisal55.github.io/faizanfaisal.trade/
 
 A static, no-build-step website: a homepage plus 17 in-browser crypto
@@ -67,7 +67,7 @@ assets/app.js         Hash router (#/ home, #/feature/<id> marketing pages,
                       #/tool/<id> apps, #/guides + #/guide/<slug>, #/compare,
                       #/about etc., #/login #/signup #/dashboard), homepage,
                       auth/unlock, command palette (Ctrl/Cmd+K)
-tests/                Node test suites (454 tests, see below)
+tests/                Node test suites (496 tests, see below)
 docs/parity-checklist.md   parity vs reference incl. v4.5 polish pass
 docs/accuracy-report.md    Measured accuracy results + reference cross-check
 docs/reference-capture.md  Reference-site capture the parity work was based on
@@ -112,12 +112,12 @@ detail and measured results in `docs/accuracy-report.md`:
   dots only beyond ±53 on closed candles, ZigZag 2.5×ATR confirmed
   swings (no repaint), true median, iterative 20%-cap cap-weighting,
   exact-timestamp rolling change (price precisely X hours ago).
-- **454 automated tests** over the shipped code: known-answer fixtures
+- **496 automated tests** over the shipped code: known-answer fixtures
   computed by hand/Python independently of the JS (EMA, RSI on Wilder's
   published series, ATR, VWAP, value area, Cipher B, TPO), chart
   geometry, sector mapping, data layer, terrain field/pacing and page
-  content. Suites: accuracy 65, charts 66, indicators 51, sectors 21,
-  data-layer 91, terrain/pages 29 — all passing.
+  content. Suites: accuracy 73, charts 66, indicators 64, sectors 27,
+  data-layer 119, terrain/pages 29, drawings 118 — all passing.
 - **Live cross-checks actually run**: JS vs independent Python
   recomputation on the same 1,000 live OKX candles agreed to full
   float precision; aggregated depth verified across 5/7 venues from
@@ -209,14 +209,14 @@ Full gap list with reasons: `docs/parity-checklist.md`
 
 ```bash
 for f in assets/*.js; do node --check "$f"; done
-node tests/accuracy.test.js     # 65 known-answer / formula tests
+node tests/accuracy.test.js     # 73 known-answer / formula tests
 node tests/charts.test.js       # 66 chart scaling/axis/geometry tests
-node tests/indicators.test.js   # 58 indicator tests
+node tests/indicators.test.js   # 64 indicator tests
 node tests/sectors.test.js      # 27 sector mapping + cap-weight tests
-node tests/data-layer.test.js   # 91 heroFeed/ticker/aggregated-depth/stale-cache tests
+node tests/data-layer.test.js   # 119 heroFeed/ticker/aggregated-depth/stale-cache tests
 node tests/terrain.test.js      # 29 terrain field/pacing + pages tests
 node tests/drawings.test.js    # 118 drawing geometry/archive tests
-# 454 passed, 0 failed (2027-01-02)
+# 496 passed, 0 failed (2027-01-02, v4.5.1 audit fixes — docs/audit-fixes.md)
 
 # Visual QA (home + 17 tools + pages, desktop 1440 + mobile 390):
 OUT_DIR=docs/screenshots-v45 node tools/screenshot.mjs

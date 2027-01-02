@@ -599,14 +599,14 @@
            ["CVD & divergence", "Cumulative volume delta tracked against price — when price rises but delta does not, someone is absorbing."],
            ["Liquidations", "Forced-close prints streamed live where the venue allows, so cascades are seen as they happen."],
            ["Whale prints", "Outsized trades summed per price and candle, flagged instead of buried in the tape."],
-           [`${venues()}-exchange depth ladder`, "Spot and perpetual resting size merged level by level, with the venues that answered shown honestly."]]
+           [`${venues()}-exchange depth ladder`, "Spot resting size merged level by level across spot venues, with the venues that answered shown honestly. Perpetual resting size is not merged into this ladder."]]
           .map((x, i) => `<div class="feature-row rv" style="--d:${i % 3}"><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join("")}
       </div>
       <p style="margin-top:22px"><a class="btn small" href="#/feature/order-flow">Explore Order Flow</a>
         <a class="btn ghost small" href="#/feature/footprint">Advanced Footprint Chart</a></p>
       </div>
       <div class="mini-widget" aria-label="Live aggregated depth preview">
-        <div class="mini-head"><b>BTCUSDT aggregated depth — live</b><span>Updated <span class="mini-clock" id="mini-depth-clock">—</span></span></div>
+        <div class="mini-head"><b id="mini-depth-title">BTCUSDT aggregated spot depth</b><span>Updated <span class="mini-clock" id="mini-depth-clock">—</span></span></div>
         <div class="mini-cols">
           <div class="ladder-box"><div class="ladder-head"><span>Asks</span><span>Size · BTC</span></div><div class="ladder-rows" id="mini-asks"></div></div>
           <div class="ladder-box"><div class="ladder-head"><span>Bids</span><span>Size · BTC</span></div><div class="ladder-rows" id="mini-bids"></div></div>
@@ -653,7 +653,7 @@
         <a class="btn ghost small" href="#/feature/tpo">Explore TPO Chart</a></p>
       </div>
       <div class="mini-widget" aria-label="Live 24h volume profile preview">
-        <div class="mini-head"><b>BTCUSDT 24h volume profile — live</b><span id="mini-vp-note">loading…</span></div>
+        <div class="mini-head"><b>BTCUSDT spot 24h volume profile (close-binned approx.)</b><span id="mini-vp-note">loading…</span></div>
         <div class="chart-wrap"><canvas class="chart small" id="mini-vp" role="img" aria-label="24 hour volume profile bars by price with point of control"></canvas></div>
       </div>
       </div>
@@ -666,7 +666,7 @@
         published formulas, automated tests over the indicator maths, live-versus-closed reads labeled where repainting
         would mislead, and every approximation disclosed inside its own tool guide instead of dressed up.</p></div>
       <div class="verify-grid">
-        <div class="card verify-card rv"><b class="count" data-count="454">454</b><b class="big">Automated tests</b>
+        <div class="card verify-card rv"><b class="count" data-count="496">496</b><b class="big">Automated tests</b>
           <p>Indicator, chart-geometry, sector and data-layer suites run against the shipped code — known-answer fixtures, not snapshots of our own output.</p></div>
         <div class="card verify-card rv" style="--d:1"><b class="count" data-count="14">14</b><b class="big">Timeframes</b>
           <p>1m to monthly, live and closed-candle reads distinguished wherever repainting would mislead.</p></div>
@@ -705,7 +705,7 @@
       </div>
       </div>
       <div class="mini-widget" aria-label="Live RSI snapshot">
-        <div class="mini-head"><b>RSI snapshot — majors, 1H</b><span>Updated <span class="mini-clock" id="mini-rsi-clock">—</span></span></div>
+        <div class="mini-head"><b>RSI snapshot — spot majors, 1H</b><span>Updated <span class="mini-clock" id="mini-rsi-clock">—</span></span></div>
         <div class="tablewrap"><table><thead><tr><th>Symbol</th><th>Last</th><th>24h</th><th>RSI 14 · 1H</th><th>Read</th></tr></thead>
         <tbody id="mini-rsi-body">${["BTC", "ETH", "SOL", "BNB", "XRP"].map(x =>
           `<tr><td><b>${x}</b></td><td>—</td><td>—</td><td>—</td><td>Scanning…</td></tr>`).join("")}</tbody></table></div>
@@ -940,18 +940,24 @@
       } else {
         /* Fallback: depth + ticker in parallel, first paint never waits
            on a slow second call. */
+        /* Perp panel => perp fallback (audit B-H3: spot book was shown
+           under a Perpetual/Live label). */
         const [depth, ticker] = await Promise.all([
-          A.depth ? A.depth(sym, 50).catch(() => null) : null,
-          A.ticker24 ? A.ticker24(sym).catch(() => null) : null
+          A.depth ? A.depth(sym, 50, "futures").catch(() => null) : null,
+          A.ticker24 ? A.ticker24(sym, "futures").catch(() => null) : null
         ]);
         const book = cleanBook(depth && depth.bids, depth && depth.asks,
           ticker && +ticker.lastPrice);
         const bids = book.bids, asks = book.asks;
-        const apiDemo = A.isDemo ? !!A.isDemo() : false;
+        const apiDemo = (depth && depth.source === "demo") ||
+          (ticker && ticker.source === "demo") || (A.isDemo ? !!A.isDemo() : false);
         const last = ticker && +ticker.lastPrice > 0 ? +ticker.lastPrice : 0;
         if (bids.length >= 8 && asks.length >= 8 && !apiDemo) {
-          hero.bids = bids; hero.asks = asks; hero.demo = false; hero.stale = false;
-          hero.venue = (depth && depth.source) || "";
+          hero.bids = bids; hero.asks = asks; hero.demo = false;
+          hero.stale = !!(depth && depth.stale);
+          hero.ageMs = (depth && +depth.ageMs) || 0;
+          hero.venue = ((depth && depth.source) || "") + " perp (fallback)";
+          hero.funding = null; hero.oi = null; hero.vol24 = null;
           hero.last = last || (bids[0][0] + asks[0][0]) / 2;
         } else if (!hero.bids.length) {
           const base = last || hero.last || snapshotPrice(sym) ||
@@ -1015,6 +1021,9 @@
     if (chipD) chipD.textContent = bidPct + "% bids";
     if (chipOi) chipOi.textContent = fmtUsd(hero.oi);
     const mode = $("hero-mode"), dot = $("hero-live-dot"), demo = $("hero-demo"), venue = $("hero-venue");
+    const pair = $("hero-pair");
+    if (pair) pair.textContent = (CFG.defaultSymbol || "BTCUSDT") + " · " +
+      (hero.demo ? "Simulated" : hero.stale ? "Perpetual (stale)" : "Perpetual");
     if (mode) { mode.textContent = hero.demo ? "Simulated depth"
       : hero.stale ? "Stale · " + Math.max(1, Math.round((hero.ageMs || 0) / 1000)) + "s old · reconnecting"
       : "Live";
@@ -1046,10 +1055,11 @@
     if (!rows || !rows.length) {
       if (A.allTickers24) {
         try {
-          const all = await A.allTickers24();
+          const all = await A.allTickers24("futures");
           const by = {}; (all || []).forEach(t => { by[t.symbol] = t; });
           rows = syms.map(x => by[x]).filter(Boolean)
             .map(t => ({ symbol: t.symbol, lastPrice: t.lastPrice, priceChangePercent: t.priceChangePercent }));
+          if (all) { rows.demo = all.demo; rows.stale = all.stale; rows.ageMs = all.ageMs; rows.source = all.source; }
         } catch (e) {}
       }
     }
@@ -1058,7 +1068,8 @@
       delete el.dataset.key;
       return;
     }
-    const key = rows.map(t => t.symbol).join(",");
+    const stateTag = rows.demo ? "sim" : rows.stale ? "stale" : "live";
+    const key = rows.map(t => t.symbol).join(",") + "|" + stateTag;
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       const TK_COLORS = { BTC: "#f7931a", ETH: "#627eea", SOL: "#14f195",
@@ -1068,7 +1079,12 @@
         return `<span class="tk" data-sym="${esc(t.symbol)}">` +
         `<span class="tk-ic" style="--ic:${TK_COLORS[base] || "#ffb17a"}" aria-hidden="true">${esc(base.slice(0, 2) || "?")}</span>` +
         `<b>${esc(base)}</b><span class="tk-px">—</span><span class="tk-ch"></span></span>`; };
-      const html = rows.map(item).join("");
+      const stateHtml = rows.demo
+        ? `<span class="tk"><b>Simulated</b><span>live feed unreachable</span></span>`
+        : rows.stale
+          ? `<span class="tk"><b>Stale</b><span>last good · ${Math.max(1, Math.round((rows.ageMs || 0) / 1000))}s old</span></span>`
+          : "";
+      const html = stateHtml + rows.map(item).join("");
       el.innerHTML = html + html; /* duplicated for the marquee loop; nodes persist */
     }
     /* Update text in place — replacing innerHTML restarted the marquee. */
@@ -1156,8 +1172,11 @@
       let res = null;
       const X = window.FFT_EXCHANGES;
       if (X && X.aggregatedDepth) { try { res = await X.aggregatedDepth("BTCUSDT"); } catch (e) {} }
+      let heroFallback = false;
       if ((!res || !res.bids || !res.bids.length) && hero.bids.length) {
-        res = { bids: hero.bids, asks: hero.asks, venues: hero.venue ? [hero.venue] : [] };
+        heroFallback = true;
+        res = { bids: hero.bids, asks: hero.asks, venues: hero.venue ? [hero.venue] : [],
+          source: hero.demo ? "demo" : hero.stale ? "stale" : "live" };
       }
       if (!res || !res.bids || !res.bids.length) return;
       const bids = cleanSide(res.bids, true), asks = cleanSide(res.asks, false);
@@ -1167,12 +1186,19 @@
       const note = $("mini-depth-note"), clk = $("mini-depth-clock");
       const inc = res.includedVenues || res.venues || [];
       const stale = res.staleVenues || [];
-      if (note) note.textContent = inc.length && !inc.includes("demo")
-        ? `Merged from ${inc.join(", ")}${stale.length ? " · holding last book for " + stale.join(", ") : ""} — the same ladder the Order Flow tool trades from.`
-        : inc.includes("demo")
-          ? "Live venues unreachable from this browser — showing labeled simulated depth, same ladder the Order Flow tool uses."
-        : "Same aggregated ladder the Order Flow tool trades from.";
-      if (clk) clk.textContent = clock();
+      const title = $("mini-depth-title");
+      if (title) title.textContent = heroFallback
+        ? "BTCUSDT perpetual depth (hero fallback)"
+        : "BTCUSDT aggregated spot depth" + (res.source === "demo" ? " — simulated"
+            : res.source === "stale" ? " — stale" : "");
+      if (note) note.textContent = heroFallback
+        ? (hero.demo ? "Aggregated spot venues unreachable — showing the hero panel's labeled simulated perp book instead."
+            : "Aggregated spot venues unreachable — showing the hero panel's single-venue perpetual book instead (not merged spot).")
+        : inc.length && res.source !== "demo"
+          ? `Spot books merged from ${inc.join(", ")}${stale.length ? " · holding last book for " + stale.join(", ") : ""}${res.crossed ? " · crossed venue excluded" : ""} — the same spot ladder the Order Flow tool shows. Perpetual resting size is not merged.`
+          : "Live spot venues unreachable from this browser — showing labeled simulated depth, same spot ladder the Order Flow tool uses.";
+      if (clk) clk.textContent = (res.source === "demo" ? "simulated · "
+        : res.source === "stale" || heroFallback && hero.stale ? "stale · " : "") + clock();
     };
     const vpTick = async () => {
       const cv = $("mini-vp"); if (!cv || !A.klines) return;
@@ -1206,7 +1232,9 @@
           }
         }
         const note = $("mini-vp-note");
-        if (note) note.textContent = "POC " + fmtPx(lo + (hi - lo) * poc / bins) + " · updated " + clock();
+        if (note) note.textContent = "POC " + fmtPx(lo + (hi - lo) * poc / bins) +
+          (candles.source === "demo" ? " · simulated spot candles" : " · spot") +
+          " · close-binned approx. · " + clock();
       } catch (e) {}
     };
     const rsiTick = async () => {
@@ -1227,7 +1255,9 @@
             if (isFinite(last)) rsi = last;
           }
           return { sym, last: ticker ? +ticker.lastPrice : (candles && candles.length ? candles[candles.length - 1].close : 0),
-            ch: ticker ? +ticker.priceChangePercent : null, rsi };
+            ch: ticker ? +ticker.priceChangePercent : null, rsi,
+            demo: (candles && candles.source === "demo") || (ticker && ticker.source === "demo"),
+            stale: !!(ticker && ticker.stale) };
         }));
         const trs = body.querySelectorAll("tr");
         rows.forEach((r, i) => {
@@ -1253,7 +1283,9 @@
           if (cells[4]) cells[4].className = r.rsi == null ? "" :
             r.rsi >= 70 ? "neg" : r.rsi <= 30 ? "pos" : "";
         });
-        const clk = $("mini-rsi-clock"); if (clk) clk.textContent = clock();
+        const clk = $("mini-rsi-clock");
+        if (clk) clk.textContent = (rows.some(r => r.demo) ? "simulated · "
+          : rows.some(r => r.stale) ? "stale · " : "") + clock();
       } catch (e) {}
     };
     depthTick(); vpTick(); rsiTick();
@@ -1579,7 +1611,9 @@
         hasRendered = true; lastGoodAt = Date.now();
         const u = $("ctl-updated");
         if (u) u.textContent = "Updated " + new Date().toLocaleTimeString() +
-          (A.isDemo && A.isDemo() ? " · simulated data (live feed unreachable)" : " · live public data");
+          (A.isDemo && A.isDemo() ? " · simulated data (live feed unreachable)"
+            : A.staleInfo && A.staleInfo() ? " · public data (some feeds stale — see tool banner)"
+            : " · public data");
         const si = A.staleInfo ? A.staleInfo() : null;
         if (si && Date.now() - si.at < 120e3 && !(A.isDemo && A.isDemo()))
           showStale(si.ageMs);
@@ -1762,7 +1796,8 @@
       const feed = A.heroFeed ? await A.heroFeed(sym) : null;
       if (!feed || !feed.bids || feed.bids.length < 6) throw new Error("no depth");
       const book = cleanBook(feed.bids, feed.asks, +feed.lastPrice);
-      return { kind: "ladder", demo: !!feed.demo, last: +feed.lastPrice,
+      return { kind: "ladder", demo: !!feed.demo, stale: !!feed.stale,
+        ageMs: feed.ageMs || 0, last: +feed.lastPrice,
         bids: book.bids.slice(0, 7), asks: book.asks.slice(0, 7) };
     }
     if (id === "sector-screener") {
@@ -1788,22 +1823,22 @@
     if (id === "rsi-screener") {
       const rows = await Promise.all(PREVIEW_MAJORS.map(async s2 => {
         try {
-          const cs = await A.klines(s2, "1h", 220, "futures");
+          const cs = await A.klines(s2, "1h", 220, { market: "futures" });
           const closes = (cs || []).map(c => c.close);
           const r = IND.rsi ? IND.rsi(closes.slice(0, -1), 14) : [];
           const vals = r.filter(v => v !== null && isFinite(v));
           return vals.length ? { sym: s2.replace(/USDT$/, ""), rsi: vals[vals.length - 1],
-            px: closes[closes.length - 1] } : null;
+            px: closes[closes.length - 1], source: cs && cs.source } : null;
         } catch (e) { return null; }
       }));
       const okRows = rows.filter(Boolean);
       if (okRows.length < 4) throw new Error("no rsi");
-      return { kind: "rsi", demo: !!(A.isDemo && A.isDemo()), rows: okRows };
+      return { kind: "rsi", demo: okRows.some(r => r.source === "demo"), rows: okRows };
     }
     if (["futures-screener", "trend-screener"].includes(id)) {
       const strip = A.tickerStrip ? await A.tickerStrip(PREVIEW_MAJORS) : null;
       if (!strip || !strip.length) throw new Error("no strip");
-      return { kind: "majors", demo: !!strip.demo,
+      return { kind: "majors", demo: !!strip.demo, stale: !!strip.stale, ageMs: strip.ageMs || 0,
         rows: strip.map(t => ({ sym: String(t.symbol).replace(/USDT$/, ""),
           px: +t.lastPrice, ch: +t.priceChangePercent })) };
     }
@@ -1811,13 +1846,14 @@
       if (!H.confluence) throw new Error("no confluence");
       const [conf, candles] = await Promise.all([
         H.confluence(sym, "futures"),
-        A.klines ? A.klines(sym, "1h", 80).catch(() => null) : null]);
+        A.klines ? A.klines(sym, "1h", 80, { market: "futures" }).catch(() => null) : null]);
       let atr = null;
       if (candles && candles.length > 20 && IND.atr) {
         const a = IND.atr(candles, 14);
         atr = IND.lastValue ? IND.lastValue(a) : a[a.length - 1];
       }
-      return { kind: "verdict", demo: !!(A.isDemo && A.isDemo()),
+      return { kind: "verdict",
+        demo: !!(conf.demo || (candles && candles.source === "demo")),
         score: conf.score, price: conf.price, atr: isFinite(atr) ? atr : null,
         rows: conf.rows || [] };
     }
@@ -1828,9 +1864,9 @@
     /* Same feed shape as the tools: futures, 520 candles — the RSI
        preview must agree with the RSI Checker, not a spot/160 read. */
     const limit = id === "footprint" ? 48 : 520;
-    const candles = A.klines ? await A.klines(sym, tf, limit, "futures") : null;
+    const candles = A.klines ? await A.klines(sym, tf, limit, { market: "futures" }) : null;
     if (!candles || candles.length < 20) throw new Error("no candles");
-    return { kind: "candles", demo: !!(A.isDemo && A.isDemo()), candles, tf };
+    return { kind: "candles", demo: candles.source === "demo", candles, tf };
   }
   function drawPreview(cv, id, d) {
     const w = cv.clientWidth || 520, h = 240;
@@ -1860,7 +1896,7 @@
         label(fmtPx(r.p), w * 0.40, y + rh - 5, r.ask ? "#fda4af" : "#86efac", "right");
         label(fmtQty(r.q), w * 0.44, y + rh - 5, TXT);
       });
-      label("BTCUSDT depth · size in BTC", 4, h - 2, GREY);
+      label("BTCUSDT perpetual depth · size in BTC", 4, h - 2, GREY);
       return;
     }
     if (d.kind === "sectors" || d.kind === "majors" || d.kind === "rsi") {
@@ -2354,11 +2390,11 @@
     view.innerHTML = `<div class="wrap">
       <div class="page-head"><span class="pill free">${s ? "Free account" : "Full access"}</span>
         <h1>${greet}, ${esc(name)}</h1>
-        <p class="lead">Live majors, all 17 tools, one terminal. Press
+        <p class="lead" id="dash-lead">Perpetual majors, all 17 tools, one terminal. Press
           <b>Ctrl/⌘ K</b> to jump anywhere.</p></div>
       <div class="dash-grid" id="dash-prices">
         ${majors.map(sym => `<div class="card dash-price" data-sym="${sym}">
-          <span class="pill">${sym.replace(/USDT$/, "")} / USDT</span>
+          <span class="pill">${sym.replace(/USDT$/, "")} / USDT perp</span>
           <b class="dp-px">—</b><span class="dp-ch muted small">connecting…</span>
           <canvas class="spark" width="192" height="68" aria-hidden="true"></canvas></div>`).join("")}
       </div>
@@ -2379,6 +2415,13 @@
       let rows = null;
       try { rows = await A.tickerStrip(majors); } catch (e) {}
       if (!rows) return;
+      const lead = $("dash-lead");
+      if (lead) lead.innerHTML = (rows.demo
+        ? "Simulated perpetual majors (live feed unreachable), all 17 tools, one terminal. Press "
+        : rows.stale
+          ? "Stale perpetual majors (last good " + Math.max(1, Math.round((rows.ageMs || 0) / 1000)) + "s ago), all 17 tools, one terminal. Press "
+          : "Live perpetual majors, all 17 tools, one terminal. Press ") +
+        "<b>Ctrl/⌘ K</b> to jump anywhere.";
       rows.forEach(t => {
         const card = view.querySelector(`.dash-price[data-sym="${t.symbol}"]`);
         if (!card) return;

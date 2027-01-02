@@ -67,6 +67,10 @@
       try { result.source = source; } catch (e) {}
     }
     if (callType) lastSources[callType] = { source, at: Date.now() };
+    /* A fresh live result clears the stale badge state (audit B §4:
+       lastStale was never cleared on recovery). */
+    if (source !== "demo" && source !== "unavailable" &&
+        !(result && result.stale)) lastStale = null;
     /* The global demo flag tracks price-bearing calls only; an
        auxiliary success (e.g. CoinGecko caps) must not hide the fact
        that candles are demo. */
@@ -302,17 +306,52 @@
     time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4],
     volume: +k[5], quoteVolume: +k[6], trades: null, takerBuy: null /* not published */
   });
-  function okxKline(k, market) {
+  /* 1000x contracts (v4.5.1, audit A5): Binance/Bybit list e.g.
+     1000PEPEUSDT (price per 1000 PEPE); OKX lists PEPE-USDT-SWAP
+     (price per 1 PEPE) and 1000PEPE-USDT-SWAP does not exist
+     (code 51001). Map to the unscaled OKX instrument and rescale:
+     price x multiplier, base qty / multiplier, quote/USD unchanged
+     — never a silent 1/1000 price. Only the standard multiplier
+     prefixes are stripped (1INCH etc. are untouched). */
+  function okxScale(symbol) {
+    const m = baseOf(symbol).match(/^(1000|10000|100000|1000000)([A-Z][A-Z0-9]*)$/);
+    return m ? { mult: +m[1], base: m[2] } : { mult: 1, base: baseOf(symbol) };
+  }
+  function okxKline(k, market, mult) {
+    const sc = mult || 1;
     return {
-      time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4],
+      time: +k[0], open: +k[1] * sc, high: +k[2] * sc, low: +k[3] * sc, close: +k[4] * sc,
       /* spot: vol = base qty; swap: vol = contracts, volCcy = base qty */
-      volume: market === "futures" ? +k[6] : +k[5],
+      volume: (market === "futures" ? +k[6] : +k[5]) / sc,
       quoteVolume: +k[7], trades: null, takerBuy: null, /* not published */
       confirmed: k[8] === "1"
     };
   }
   const okxInst = (symbol, market) =>
-    baseOf(symbol) + "-USDT" + (market === "futures" ? "-SWAP" : "");
+    okxScale(symbol).base + "-USDT" + (market === "futures" ? "-SWAP" : "");
+
+  /* OKX swap contract size (v4.5.1, audit A2/A3): trade/book `sz` is
+     in CONTRACTS; base qty = sz * ctVal. Cached per instrument
+     (shared with heroFeed) so this adds no polling. Returns null
+     when ctVal is unknown or not denominated in the base coin —
+     callers then fail honestly instead of showing contract qty as
+     base qty (100x BTC error). */
+  async function okxCtValFor(symbol) {
+    const inst = okxInst(symbol, "futures");
+    const cachedCt = okxCtVal.get(inst);
+    if (cachedCt) return cachedCt.ctValCcy === okxScale(symbol).base ? cachedCt.ctVal : null;
+    try {
+      const info = await getJson(`${OKX}/public/instruments?instType=SWAP&instId=${inst}`, 6000);
+      if (info && info.code === "0" && info.data && info.data.length) {
+        const ct = { ctVal: +info.data[0].ctVal, ctValCcy: info.data[0].ctValCcy };
+        if (ct.ctVal > 0) {
+          okxCtVal.set(inst, ct);
+          return ct.ctValCcy === okxScale(symbol).base ? ct.ctVal : null;
+        }
+      }
+    } catch (e) { /* unknown ctVal: caller fails honestly */ }
+    return null;
+  }
 
   /* Aggregate consecutive candles (e.g. Bybit 1d -> 3d, UTC groups). */
   function aggregateKlines(klines, groupMs) {
@@ -369,7 +408,7 @@
     if (endTime != null) url += `&after=${Math.floor(endTime)}`; /* records before this ts */
     const d = await getJson(url);
     if (!d || d.code !== "0" || !Array.isArray(d.data)) throw new Error("OKX klines: " + ((d && d.msg) || "shape"));
-    return d.data.map(k => okxKline(k, market)).reverse();
+    return d.data.map(k => okxKline(k, market, okxScale(symbol).mult)).reverse();
   }
   const KLINE_VENUES = [
     { source: "binance", page: binanceKlinesPage, cap: m => (m === "futures" ? 1500 : 1000) },
@@ -400,6 +439,9 @@
   async function klines(symbol, tf = "1h", limit = 300, opts = {}) {
     symbol = symOf(symbol);
     if (typeof opts === "boolean") opts = { market: opts ? "futures" : "spot" };
+    /* A bare string used to silently mean spot (audit B-H2): accept
+       "futures"/"spot" as the market it plainly names. */
+    if (typeof opts === "string") opts = { market: opts };
     const market = normMarket(opts.market);
     if (!TF_MS[tf]) tf = "1h";
     const cacheKey = `k:${symbol}:${tf}:${limit}:${market}:${opts.endTime || ""}:${opts.closedOnly ? 1 : 0}`;
@@ -517,11 +559,16 @@
             const d = await getJson(`${OKX}/market/ticker?instId=${okxInst(symbol, market)}`);
             if (!d || d.code !== "0") throw new Error("OKX ticker");
             const t = d.data[0];
+            const sc = okxScale(symbol).mult;
+            /* OKX units (audit A1): spot vol24h = base qty,
+               volCcy24h = QUOTE (USDT) volume; swap volCcy24h =
+               base qty, quote approximated with last price. */
             return done({
-              symbol, lastPrice: +t.last, openPrice: +t.open24h,
+              symbol, lastPrice: +t.last * sc, openPrice: +t.open24h * sc,
               priceChangePercent: (+t.last / +t.open24h - 1) * 100,
-              quoteVolume: +t.volCcy24h * +t.last, volume: +t.volCcy24h,
-              highPrice: +t.high24h, lowPrice: +t.low24h
+              quoteVolume: market === "futures" ? +t.volCcy24h * +t.last : +t.volCcy24h,
+              volume: (market === "futures" ? +t.volCcy24h : +t.vol24h) / sc,
+              highPrice: +t.high24h * sc, lowPrice: +t.low24h * sc
             }, "okx");
           } catch (e3) { /* stale/demo below */ }
         }
@@ -567,7 +614,9 @@
               .map(t => ({
                 symbol: t.instId.split("-")[0] + "USDT", lastPrice: +t.last, openPrice: +t.open24h,
                 priceChangePercent: (+t.last / +t.open24h - 1) * 100,
-                quoteVolume: +t.volCcy24h * +t.last, volume: +t.volCcy24h,
+                /* spot volCcy24h is already quote volume (audit A1) */
+                quoteVolume: market === "futures" ? +t.volCcy24h * +t.last : +t.volCcy24h,
+                volume: market === "futures" ? +t.volCcy24h : +t.vol24h,
                 highPrice: +t.high24h, lowPrice: +t.low24h
               }));
             source = "okx";
@@ -601,13 +650,31 @@
   }
 
   /* ---------------- depth ---------------- */
-  function depthResult(symbol, bids, asks, source) {
+  /* Sort best-first, merge duplicate prices, drop qty<=0/non-finite
+     (audit A10c: venue order was trusted blindly). */
+  function normDepthLevels(raw, isBid, limit) {
+    const merged = new Map();
+    (raw || []).forEach(x => {
+      const px = +x[0], q = +x[1];
+      if (isFinite(px) && isFinite(q) && px > 0 && q > 0)
+        merged.set(px, (merged.get(px) || 0) + q);
+    });
+    return Array.from(merged.entries())
+      .sort((a, b) => isBid ? b[0] - a[0] : a[0] - b[0])
+      .slice(0, limit || 50);
+  }
+  function depthResult(symbol, bids, asks, source, market, limit) {
+    bids = normDepthLevels(bids, true, limit);
+    asks = normDepthLevels(asks, false, limit);
     const bestBid = bids.length ? bids[0][0] : null;
     const bestAsk = asks.length ? asks[0][0] : null;
     const mid = bestBid !== null && bestAsk !== null ? (bestBid + bestAsk) / 2
       : (bestBid !== null ? bestBid : bestAsk);
     return label({
       symbol, bids, asks, bestBid, bestAsk, mid,
+      market: market || "spot", qtyUnit: "base",
+      crossed: bestBid !== null && bestAsk !== null && bestBid > bestAsk,
+      locked: bestBid !== null && bestAsk !== null && bestBid === bestAsk,
       spread: bestBid !== null && bestAsk !== null ? bestAsk - bestBid : null,
       updatedAt: Date.now()
     }, source, "depth");
@@ -616,27 +683,40 @@
     symbol = symOf(symbol); market = normMarket(market);
     if (!forceDemo) {
       try {
-        const d = await getJson(`${market === "futures" ? FUT : SPOT}/depth?symbol=${symbol}&limit=${limit}`);
-        return depthResult(symbol, d.bids.map(x => [+x[0], +x[1]]), d.asks.map(x => [+x[0], +x[1]]), "binance");
+        /* Binance futures depth limit is an enum (5/10/20/50/100/500/1000). */
+        const binLimit = market === "futures"
+          ? [5, 10, 20, 50, 100, 500, 1000].find(v => v >= limit) || 1000
+          : Math.min(limit, 5000);
+        const d = await getJson(`${market === "futures" ? FUT : SPOT}/depth?symbol=${symbol}&limit=${binLimit}`);
+        if (!Array.isArray(d.bids) || !Array.isArray(d.asks)) throw new Error("Binance depth shape");
+        return depthResult(symbol, d.bids, d.asks, "binance", market, limit);
       } catch (e) {
         try {
           const category = market === "futures" ? "linear" : "spot";
           const d = await getJson(`${BYBIT}/market/orderbook?category=${category}&symbol=${symbol}&limit=${Math.min(limit, 200)}`);
           if (!d || d.retCode !== 0) throw new Error("Bybit depth");
-          return depthResult(symbol,
-            d.result.b.map(x => [+x[0], +x[1]]), d.result.a.map(x => [+x[0], +x[1]]), "bybit");
+          return depthResult(symbol, d.result.b, d.result.a, "bybit", market, limit);
         } catch (e2) {
           try {
             const d = await getJson(`${OKX}/market/books?instId=${okxInst(symbol, market)}&sz=${Math.min(limit, 400)}`);
-            if (!d || d.code !== "0") throw new Error("OKX depth");
-            return depthResult(symbol,
-              d.data[0].bids.map(x => [+x[0], +x[1]]), d.data[0].asks.map(x => [+x[0], +x[1]]), "okx");
+            if (!d || d.code !== "0" || !d.data.length) throw new Error("OKX depth");
+            const sc = okxScale(symbol).mult;
+            /* Swap book sz is contracts -> base via ctVal (audit A3);
+               unknown ctVal fails honestly to labeled demo. */
+            let qtyScale = 1 / sc;
+            if (market === "futures") {
+              const ctVal = await okxCtValFor(symbol);
+              if (!(ctVal > 0)) throw new Error("OKX ctVal unknown");
+              qtyScale = ctVal / sc;
+            }
+            const conv = rows => rows.map(x => [+x[0] * sc, +x[1] * qtyScale]);
+            return depthResult(symbol, conv(d.data[0].bids), conv(d.data[0].asks), "okx", market, limit);
           } catch (e3) { /* demo below */ }
         }
       }
     }
     const d = demoDepth(symbol, limit);
-    return depthResult(symbol, d.bids, d.asks, "demo");
+    return depthResult(symbol, d.bids, d.asks, "demo", market, limit);
   }
 
   /* ---------------- trades ---------------- */
@@ -662,10 +742,21 @@
           source = "bybit";
         } catch (e2) {
           try {
-            const d = await getJson(`${OKX}/market/history-trades?instId=${okxInst(symbol, market)}&limit=${Math.min(limit, 500)}`);
+            /* OKX history-trades caps at 100 prints; asking for more
+               can reject the whole call (audit B-M10). */
+            const d = await getJson(`${OKX}/market/history-trades?instId=${okxInst(symbol, market)}&limit=${Math.min(limit, 100)}`);
             if (!d || d.code !== "0") throw new Error("OKX trades");
+            const sc = okxScale(symbol).mult;
+            /* Swap sz is contracts -> base via ctVal (audit A2);
+               unknown ctVal fails honestly to labeled demo. */
+            let qtyScale = 1 / sc;
+            if (market === "futures") {
+              const ctVal = await okxCtValFor(symbol);
+              if (!(ctVal > 0)) throw new Error("OKX ctVal unknown");
+              qtyScale = ctVal / sc;
+            }
             result = d.data.map(t => ({
-              price: +t.px, qty: +t.sz, time: +t.ts,
+              price: +t.px * sc, qty: +t.sz * qtyScale, time: +t.ts,
               isBuyerMaker: String(t.side).toLowerCase() === "sell"
             })).reverse();
             source = "okx";
@@ -674,7 +765,7 @@
       }
     }
     if (!result) { result = demoTrades(symbol, limit); source = "demo"; }
-    result.symbol = symbol; result.market = market;
+    result.symbol = symbol; result.market = market; result.qtyUnit = "base";
     return label(result, source, "aggTrades");
   }
 
@@ -693,8 +784,14 @@
         const out = [];
         let complete = true;
         const WINDOW = 59 * 60000; /* Binance aggTrades window must be < 1h */
-        for (let wStart = startTime; wStart <= endTime; wStart += WINDOW) {
-          const wEnd = Math.min(endTime, wStart + WINDOW - 1);
+        /* Newest window first (audit B-H4): when the cap binds we
+           stop before fetching older windows, so keeping the newest
+           trades costs no extra requests. */
+        const windows = [];
+        for (let w = startTime; w <= endTime; w += WINDOW)
+          windows.push([w, Math.min(endTime, w + WINDOW - 1)]);
+        for (let wi = windows.length - 1; wi >= 0; wi--) {
+          const [wStart, wEnd] = windows[wi];
           let fromId = null;
           for (;;) {
             let url = `${base}/aggTrades?symbol=${symbol}&limit=1000`;
@@ -703,17 +800,21 @@
             if (!Array.isArray(d)) throw new Error("Binance aggTrades shape");
             const batch = d.map(binanceTrade).filter(t => t.time >= wStart && t.time <= wEnd);
             out.push(...batch);
-            if (out.length >= maxTrades) { complete = false; break; }
+            if (out.length > maxTrades) complete = false;
             if (d.length < 1000) break;
             const last = d[d.length - 1];
             if (last.T > wEnd) break;
             fromId = last.a + 1;
           }
-          if (!complete) break;
+          if (out.length >= maxTrades && wi > 0) { complete = false; break; }
         }
         out.sort((a, b) => a.time - b.time);
-        const trimmed = out.slice(0, maxTrades);
+        /* Cap keeps the NEWEST trades (audit B-H4): keeping the
+           earliest left the live/rightmost footprint candles empty
+           on busy symbols. complete=false still flags the cap. */
+        const trimmed = out.slice(-maxTrades);
         trimmed.complete = complete && out.length <= maxTrades;
+        trimmed.capped = out.length > maxTrades || !complete;
         trimmed.symbol = symbol; trimmed.market = market;
         return label(trimmed, "binance", "aggTradesRange");
       } catch (e) {
@@ -725,6 +826,7 @@
             const filtered = recent.filter(t => t.time >= startTime && t.time <= endTime);
             filtered.complete = recent.length > 0 &&
               recent[0].time <= startTime && recent[recent.length - 1].time >= Math.min(endTime, Date.now());
+            filtered.capped = !filtered.complete;
             filtered.symbol = symbol; filtered.market = market;
             return label(filtered, recent.source, "aggTradesRange");
           }
@@ -734,7 +836,8 @@
     const span = Math.max(1, endTime - startTime);
     const n = Math.min(maxTrades, Math.max(50, Math.floor(span / 900)));
     const demo = demoTrades(symbol, n, endTime).filter(t => t.time >= startTime && t.time <= endTime);
-    demo.complete = true; demo.symbol = symbol; demo.market = market;
+    /* Simulated tape is never "complete" real tape (audit B §2). */
+    demo.complete = false; demo.symbol = symbol; demo.market = market;
     return label(demo, "demo", "aggTradesRange");
   }
 
@@ -774,17 +877,35 @@
   }
 
   /* ---------------- futures meta / OI ---------------- */
+  /* Funding interval from venue data, never assumed 8h (audit B-M2):
+     Binance /fundingInfo (cached 1h, best-effort parallel), Bybit
+     fundingIntervalHour, OKX derived from funding/next times. */
+  async function binanceFundingIntervals() {
+    const hit = cacheGet("fundingIntervals");
+    if (hit) return hit;
+    try {
+      const d = await getJson(`${FUT}/fundingInfo`, 8000);
+      if (!Array.isArray(d)) return {};
+      const map = {};
+      d.forEach(t => { if (t.symbol && +t.fundingIntervalHours > 0)
+        map[t.symbol] = +t.fundingIntervalHours; });
+      cacheSet("fundingIntervals", map, 3600000);
+      return map;
+    } catch (e) { return {}; }
+  }
   async function futuresMeta(opts = {}) {
     const cacheKey = "futuresMeta";
     if (!opts.noCache && !forceDemo) { const hit = cacheGet(cacheKey); if (hit) return hit; }
     let result = null, source = "demo";
     if (!forceDemo) {
       try {
-        const d = await getJson(`${FUT}/premiumIndex`, 15000);
+        const [d, intervals] = await Promise.all([
+          getJson(`${FUT}/premiumIndex`, 15000), binanceFundingIntervals()]);
         if (!Array.isArray(d)) throw new Error("Binance premiumIndex shape");
         result = d.filter(t => t.symbol.endsWith("USDT")).map(t => ({
           symbol: t.symbol, markPrice: +t.markPrice, indexPrice: +t.indexPrice,
-          lastFundingRate: +t.lastFundingRate, nextFundingTime: t.nextFundingTime
+          lastFundingRate: +t.lastFundingRate, nextFundingTime: t.nextFundingTime,
+          fundingIntervalHours: intervals[t.symbol] || null
         }));
         source = "binance";
       } catch (e) {
@@ -794,6 +915,7 @@
           result = d.result.list.filter(t => t.symbol.endsWith("USDT")).map(t => ({
             symbol: t.symbol, markPrice: +t.markPrice, indexPrice: +t.indexPrice,
             lastFundingRate: +t.fundingRate, nextFundingTime: +t.nextFundingTime,
+            fundingIntervalHours: +t.fundingIntervalHour > 0 ? +t.fundingIntervalHour : null,
             openInterest: +t.openInterest, lastPrice: +t.lastPrice
           }));
           source = "bybit";
@@ -806,7 +928,8 @@
             if (!d || d.code !== "0") throw new Error("OKX mark-price");
             result = d.data.filter(t => t.instId.endsWith("-USDT-SWAP")).map(t => ({
               symbol: t.instId.split("-")[0] + "USDT", markPrice: +t.markPx,
-              indexPrice: null, lastFundingRate: null, nextFundingTime: null
+              indexPrice: null, lastFundingRate: null, nextFundingTime: null,
+              fundingIntervalHours: null
             }));
             source = "okx";
           } catch (e3) { result = null; }
@@ -817,6 +940,7 @@
       result = Object.keys(BASE).map(s => ({
         symbol: s, markPrice: demoPriceAt(s, Date.now()), indexPrice: demoPriceAt(s, Date.now()),
         lastFundingRate: (hash01(s + ":funding") - 0.5) * 0.001,
+        fundingIntervalHours: 8,
         nextFundingTime: Math.ceil(Date.now() / (8 * 3600000)) * 8 * 3600000
       }));
       source = "demo";
@@ -832,9 +956,11 @@
     symbol = symOf(symbol);
     if (!forceDemo) {
       try {
-        const d = await getJson(`${FUT}/premiumIndex?symbol=${symbol}`);
+        const [d, intervals] = await Promise.all([
+          getJson(`${FUT}/premiumIndex?symbol=${symbol}`), binanceFundingIntervals()]);
         return label({ symbol, lastFundingRate: +d.lastFundingRate,
           nextFundingTime: d.nextFundingTime, markPrice: +d.markPrice,
+          fundingIntervalHours: intervals[symbol] || null,
           indexPrice: +d.indexPrice }, "binance", "fundingRate");
       } catch (e) {
         try {
@@ -843,20 +969,26 @@
           const t = d.result.list[0];
           return label({ symbol, lastFundingRate: +t.fundingRate,
             nextFundingTime: +t.nextFundingTime, markPrice: +t.markPrice,
+            fundingIntervalHours: +t.fundingIntervalHour > 0 ? +t.fundingIntervalHour : null,
             indexPrice: +t.indexPrice }, "bybit", "fundingRate");
         } catch (e2) {
           try {
             const d = await getJson(`${OKX}/public/funding-rate?instId=${okxInst(symbol, "futures")}`);
             if (!d || d.code !== "0" || !d.data.length) throw new Error("OKX funding");
             const t = d.data[0];
+            /* Upcoming settlement is fundingTime; nextFundingTime is
+               the one AFTER (audit A4, countdown was one interval late). */
+            const ft = +t.fundingTime, nft = +t.nextFundingTime;
             return label({ symbol, lastFundingRate: +t.fundingRate,
-              nextFundingTime: +t.nextFundingTime, markPrice: null,
-              indexPrice: null }, "okx", "fundingRate");
+              nextFundingTime: ft > 0 ? ft : (nft > 0 ? nft : null),
+              fundingIntervalHours: ft > 0 && nft > ft ? (nft - ft) / 3600000 : null,
+              markPrice: null, indexPrice: null }, "okx", "fundingRate");
           } catch (e3) { /* fall through */ }
         }
       }
     }
     return label({ symbol, lastFundingRate: null, nextFundingTime: null,
+      fundingIntervalHours: null,
       markPrice: null, indexPrice: null }, "unavailable", "fundingRate");
   }
 
@@ -875,16 +1007,20 @@
           try {
             const d = await getJson(`${OKX}/public/open-interest?instType=SWAP&instId=${okxInst(symbol, "futures")}`);
             if (!d || d.code !== "0" || !d.data.length) throw new Error("OKX OI");
-            return label({ symbol, openInterest: +d.data[0].oiCcy }, "okx", "openInterest");
+            return label({ symbol, openInterest: +d.data[0].oiCcy / okxScale(symbol).mult }, "okx", "openInterest");
           } catch (e3) { /* demo below */ }
         }
       }
     }
-    return label({ symbol, openInterest: 12000 + hash01(symbol + ":oi") * 90000 }, "demo", "openInterest");
+    return label({ symbol, openInterest: 12000 + hash01(symbol + ":oi") * 90000,
+      demo: true }, "demo", "openInterest");
   }
+  /* Bare-number OI: null when only simulated OI exists, so an
+     invented number can never be shown as real (audit A10b).
+     Use openInterestInfo() when the labeled demo value is wanted. */
   async function openInterest(symbol) {
     const info = await openInterestInfo(symbol);
-    return info.openInterest;
+    return info.source === "demo" ? null : info.openInterest;
   }
 
   /* ---------------- market caps (CoinGecko) ---------------- */
@@ -894,8 +1030,8 @@
      symbols keep the largest market cap. */
   async function marketCaps(opts = {}) {
     const cacheKey = "marketCaps";
-    if (!opts.noCache) { const hit = cacheGet(cacheKey); if (hit) return hit; }
     if (forceDemo) return null;
+    if (!opts.noCache) { const hit = cacheGet(cacheKey); if (hit) return hit; }
     try {
       const pages = opts.pages || 4;
       const map = {};
@@ -917,13 +1053,15 @@
         if (d.length < 250) break;
       }
       if (!Object.keys(map).length) throw new Error("CoinGecko empty");
+      map.stale = false;
       label(map, "coingecko", "marketCaps");
       cacheSet(cacheKey, map, 600000);
       cacheSet(cacheKey + ":stale", map, 86400000);
       return map;
     } catch (e) {
       const stale = cacheGet(cacheKey + ":stale");
-      if (stale) { lastSources.marketCaps = { source: "coingecko-stale", at: Date.now() }; return stale; }
+      if (stale) { stale.stale = true;
+        lastSources.marketCaps = { source: "coingecko-stale", at: Date.now() }; return stale; }
       lastSources.marketCaps = { source: "unavailable", at: Date.now() };
       return null;
     }
@@ -996,11 +1134,15 @@
     : HERO_ORDER.slice();
   const numOrNull = v => { const n = +v; return isFinite(n) ? n : null; };
 
-  function normLevels(raw, isBid, qtyScale = 1) {
+  function normLevels(raw, isBid, qtyScale = 1, priceScale = 1) {
     if (!Array.isArray(raw)) return [];
-    return raw
-      .map(x => [+x[0], +x[1] * qtyScale])
-      .filter(x => isFinite(x[0]) && isFinite(x[1]) && x[0] > 0 && x[1] > 0)
+    const merged = new Map();
+    raw.forEach(x => {
+      const px = +x[0] * priceScale, q = +x[1] * qtyScale;
+      if (isFinite(px) && isFinite(q) && px > 0 && q > 0)
+        merged.set(px, (merged.get(px) || 0) + q);
+    });
+    return Array.from(merged.entries())
       .sort((a, b) => isBid ? b[0] - a[0] : a[0] - b[0])
       .slice(0, 50);
   }
@@ -1009,6 +1151,10 @@
     if (!(f.lastPrice > 0) || !bids.length || !asks.length)
       throw new Error("hero: incomplete " + f.venue + " payload");
     const bestBid = bids[0][0], bestAsk = asks[0][0];
+    /* Crossed book = bad venue payload: reject so the next venue /
+       stale / labeled demo serves instead (audit A7). Locked
+       (bid==ask) is kept and flagged, spread honestly 0. */
+    if (bestBid > bestAsk) throw new Error("hero: crossed book " + f.venue);
     const bidQty = bids.reduce((a, x) => a + x[1], 0);
     const askQty = asks.reduce((a, x) => a + x[1], 0);
     const mid = (bestBid + bestAsk) / 2;
@@ -1023,7 +1169,8 @@
       bids, asks, bidQty, askQty,
       bidPct: bidQty + askQty > 0 ? bidQty / (bidQty + askQty) * 100 : null,
       askPct: bidQty + askQty > 0 ? askQty / (bidQty + askQty) * 100 : null,
-      qtyUnit: f.qtyUnit || "base",
+      qtyUnit: f.qtyUnit || "base", market: "futures",
+      crossed: false, locked: bestBid === bestAsk,
       ts: Date.now(), venueTs: f.venueTs || null,
       stale: false, ageMs: 0, demo: f.venue === "demo"
     };
@@ -1089,19 +1236,22 @@
        quantities stay in contracts and qtyUnit says so — bidPct is
        unaffected either way. */
     const ct = okxCtVal.get(inst) || null;
-    const scale = ct && ct.ctValCcy === baseOf(symbol) ? ct.ctVal : 1;
+    const sc = okxScale(symbol).mult;
+    const ctKnown = !!(ct && ct.ctValCcy === okxScale(symbol).base && ct.ctVal > 0);
+    const scale = (ctKnown ? ct.ctVal : 1) / sc;
     const f = funding && funding.code === "0" && funding.data.length ? funding.data[0] : null;
     const o = oi && oi.code === "0" && oi.data.length ? oi.data[0] : null;
     return heroResult({
-      venue: "okx", symbol, lastPrice: last,
+      venue: "okx", symbol, lastPrice: last * sc,
       priceChangePercent: +t.open24h > 0 ? (last / +t.open24h - 1) * 100 : null,
       fundingRate: f ? numOrNull(f.fundingRate) : null,
       openInterest: o ? (numOrNull(o.oiUsd) != null ? +o.oiUsd
         : numOrNull(o.oiCcy) != null ? +o.oiCcy * last : null) : null,
       volume24h: numOrNull(t.volCcy24h) != null ? +t.volCcy24h * last : null,
-      bids: normLevels(book.data[0].bids, true, scale),
-      asks: normLevels(book.data[0].asks, false, scale),
-      qtyUnit: scale !== 1 ? "base" : "contracts",
+      bids: normLevels(book.data[0].bids, true, scale, sc),
+      asks: normLevels(book.data[0].asks, false, scale, sc),
+      /* ctVal==1 is still base qty (audit A7: 340/556 swaps). */
+      qtyUnit: ctKnown ? "base" : "contracts",
       venueTs: numOrNull(t.ts)
     });
   }
@@ -1203,14 +1353,23 @@
       for (const t of d)
         bySymbol.set(t.symbol, { lastPrice: +t.lastPrice, priceChangePercent: +t.priceChangePercent });
     }
+    /* 1000x alias: OKX PEPE row serves 1000PEPEUSDT scaled (A5). */
+    wanted.forEach(s => {
+      const { mult, base } = okxScale(s);
+      if (mult > 1 && !bySymbol.has(s) && bySymbol.has(base + "USDT")) {
+        const r = bySymbol.get(base + "USDT");
+        bySymbol.set(s, { lastPrice: r.lastPrice * mult,
+          priceChangePercent: r.priceChangePercent });
+      }
+    });
     const rows = wanted
       .filter(s => bySymbol.has(s) && bySymbol.get(s).lastPrice > 0)
-      .map(s => ({ symbol: s, ...bySymbol.get(s), venue, demo: false }));
+      .map(s => ({ symbol: s, ...bySymbol.get(s), venue, demo: false, market: "futures" }));
     if (!rows.length) throw new Error(venue + " strip: none of the requested symbols");
     return rows;
   }
   function stripResult(rows, venue, stale, ts) {
-    rows.source = venue; rows.venue = venue; rows.ts = ts;
+    rows.source = venue; rows.venue = venue; rows.ts = ts; rows.market = "futures";
     rows.stale = !!stale; rows.ageMs = stale ? Date.now() - ts : 0;
     rows.demo = venue === "demo";
     return rows;
@@ -1263,14 +1422,20 @@
     sources: () => ({ ...lastSources }),
     setForceDemo: v => { forceDemo = !!v; if (forceDemo) setDemo(true); },
     isForceDemo: () => forceDemo,
-    clearCache: () => {
-      cache.clear(); heroLastGood.clear(); heroPreferred.clear(); okxCtVal.clear();
-      stripLastGood = null; stripPreferred = null; lastStale = null;
+    clearCache: (opts) => {
+      cache.clear(); lastStale = null;
+      /* Tool Refresh keeps hero stickiness/last-good + ctVal cache:
+         clearing those only adds latency, not freshness. */
+      if (!(opts && opts.keepHero)) {
+        heroLastGood.clear(); heroPreferred.clear(); okxCtVal.clear();
+        stripLastGood = null; stripPreferred = null;
+      }
     },
     BASE, TIMEFRAMES, TF_MS,
     _internals: {
       binanceKline, bybitKline, okxKline, aggregateKlines, candleStart, candleEnd,
-      demoPriceAt, demoKlines, demoTicker, demoDepth, okxInst, OKX_BAR, BYBIT_INTERVAL,
+      demoPriceAt, demoKlines, demoTicker, demoDepth, okxInst, okxScale,
+      normDepthLevels, OKX_BAR, BYBIT_INTERVAL,
       HERO_ORDER, STRIP_DEFAULT
     }
   };

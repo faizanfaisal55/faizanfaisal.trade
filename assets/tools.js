@@ -138,12 +138,16 @@
     const hi = Math.max.apply(null, klines.map(c => c.high));
     const step = (hi - lo) / rows || 1;
     const vol = new Array(rows).fill(0), buy = new Array(rows).fill(0);
+    let buySellKnown = true;
     for (const c of klines) {
       const a = Math.max(0, Math.floor((c.low - lo) / step));
       const b = Math.min(rows - 1, Math.floor((c.high - lo) / step));
       const share = c.volume / (b - a + 1);
-      const buyShare = c.volume > 0 && fin(c.takerBuy) ? Math.min(1, Math.max(0, c.takerBuy / c.volume)) : 0.5;
-      for (let i = a; i <= b; i++) { vol[i] += share; buy[i] += share * buyShare; }
+      /* Unknown taker split stays unknown — no fabricated 50/50. */
+      const buyShare = c.volume > 0 && fin(c.takerBuy)
+        ? Math.min(1, Math.max(0, c.takerBuy / c.volume)) : null;
+      if (buyShare === null) buySellKnown = false;
+      for (let i = a; i <= b; i++) { vol[i] += share; if (buyShare !== null) buy[i] += share * buyShare; }
     }
     const total = vol.reduce((x, y) => x + y, 0);
     let pocIdx = 0;
@@ -157,7 +161,9 @@
       else break;
     }
     const bins = vol.map((v, i) => ({ price: lo + step * (i + 0.5), low: lo + step * i,
-      high: lo + step * (i + 1), volume: v, buyVolume: buy[i], sellVolume: v - buy[i] }));
+      high: lo + step * (i + 1), volume: v,
+      buyVolume: buySellKnown ? buy[i] : null,
+      sellVolume: buySellKnown ? v - buy[i] : null }));
     const hvn = [], lvn = [];
     for (let i = 1; i < rows - 1; i++) {
       if (vol[i] > vol[i - 1] && vol[i] >= vol[i + 1] && vol[i] > total / rows * 1.4 && i !== pocIdx) hvn.push(bins[i].price);
@@ -172,7 +178,7 @@
       }
     }
     return { bins, poc: bins[pocIdx].price, vah: lo + step * (up + 1), val: lo + step * down,
-      hvn, lvn, dualPoc, total };
+      hvn, lvn, dualPoc, total, buySellKnown };
   }
   /* ZigZag swing pivots: reversal must exceed mult × ATR(14). Confirmed
      pivots only (last extreme is provisional and flagged). */
@@ -233,8 +239,9 @@
     const dots = [];
     for (let i = 1; i < klines.length; i++) {
       if (wt1[i] === null || wt2[i] === null || wt1[i - 1] === null || wt2[i - 1] === null) continue;
-      if (wt1[i - 1] < wt2[i - 1] && wt1[i] >= wt2[i] && wt1[i] <= -53) dots.push({ i, up: true });
-      else if (wt1[i - 1] > wt2[i - 1] && wt1[i] <= wt2[i] && wt1[i] >= 53) dots.push({ i, up: false });
+      const pd = wt1[i - 1] - wt2[i - 1], dd = wt1[i] - wt2[i];
+      if (pd <= 1e-9 && dd > 1e-9 && wt1[i] <= -53) dots.push({ i, up: true });
+      else if (pd >= -1e-9 && dd < -1e-9 && wt1[i] >= 53) dots.push({ i, up: false });
     }
     return { wt1, wt2, moneyFlow, dots };
   }
@@ -303,8 +310,8 @@
     const bins = vp.bins.map(b => ({
       price: +b.price, volume: +b.volume || 0,
       low: fin(b.low) ? +b.low : +b.price, high: fin(b.high) ? +b.high : +b.price,
-      buyVolume: fin(b.buyVolume) ? +b.buyVolume : (fin(b.buy) ? +b.buy : 0),
-      sellVolume: fin(b.sellVolume) ? +b.sellVolume : (fin(b.sell) ? +b.sell : 0)
+      buyVolume: fin(b.buyVolume) ? +b.buyVolume : (fin(b.buy) ? +b.buy : null),
+      sellVolume: fin(b.sellVolume) ? +b.sellVolume : (fin(b.sell) ? +b.sell : null)
     })).sort((a, b) => a.price - b.price);
     /* fill missing low/high from neighbours */
     bins.forEach((b, i) => {
@@ -316,6 +323,8 @@
       hvn: (vp.hvn || []).map(priceOf).filter(fin),
       lvn: (vp.lvn || []).map(priceOf).filter(fin),
       dualPoc: priceOf(vp.dualPoc),
+      buySellKnown: vp.buySellKnown !== undefined ? !!vp.buySellKnown
+        : bins.every(b => fin(b.buyVolume)),
       total: vp.total || bins.reduce((a, b) => a + b.volume, 0) };
   }
   function normalizePivots(piv, klines) {
@@ -355,7 +364,8 @@
   }
   const normK = k => ({ time: +k.time, open: +k.open, high: +k.high, low: +k.low,
     close: +k.close, volume: +k.volume || 0, quoteVolume: +k.quoteVolume || 0,
-    trades: k.trades || 0, takerBuy: fin(k.takerBuy) ? +k.takerBuy : null });
+    trades: k.trades || 0, takerBuy: fin(k.takerBuy) ? +k.takerBuy : null,
+    confirmed: k.confirmed });
   async function K(symbol, tf, limit, market, endTime) {
     limit = limit || 300; market = market || "spot";
     const key = ["k", symbol, tf, limit, market, endTime || ""].join("|");
@@ -363,8 +373,13 @@
       let rows;
       if (NEW_API) rows = await A.klines(symbol, tf, limit, { market, endTime });
       else rows = await A.klines(symbol, tf, limit, market === "futures");
-      return (rows || []).map(normK).filter(c => fin(c.close) && c.close > 0)
+      const out = (rows || []).map(normK).filter(c => fin(c.close) && c.close > 0)
         .sort((a, b) => a.time - b.time);
+      /* Per-result source (audit B-H3): demo labeling must come from
+         this tool's own data, not a global last-write flag. */
+      out.source = rows && rows.source; out.market = market;
+      out.demo = out.source === "demo";
+      return out;
     });
   }
   async function tickers(market, force) {
@@ -392,7 +407,9 @@
         : await A.ticker24(symbol);
       return { symbol, lastPrice: +t.lastPrice, priceChangePercent: +t.priceChangePercent,
         quoteVolume: +t.quoteVolume || 0,
-        highPrice: +t.highPrice, lowPrice: +t.lowPrice };
+        highPrice: +t.highPrice, lowPrice: +t.lowPrice,
+        source: t.source, stale: !!t.stale, ageMs: t.ageMs || 0,
+        demo: t.source === "demo", market: market || "spot" };
     } catch (e) { return null; }
   }
   async function universe(market) {
@@ -403,11 +420,13 @@
           const s = await A.symbols(market);
           const list = (s || []).map(x => typeof x === "string" ? x : x.symbol)
             .filter(x => x && x.endsWith("USDT"));
+          list.source = s && s.source; list.demo = list.source === "demo";
           if (list.length) return list;
         } catch (e) { /* fall through */ }
       }
       const t = await tickers(market);
       const list = t.map(x => x.symbol).filter(x => x.endsWith("USDT"));
+      list.source = t.source; list.demo = t.source === "demo";
       return list.length ? list : (CFG.symbols || ["BTCUSDT"]);
     });
   }
@@ -419,6 +438,7 @@
         if (!m) return null;
         if (m instanceof Map) return m;
         const map = new Map();
+        map.stale = !!m.stale; map.source = m.source;
         if (Array.isArray(m)) m.forEach(x => map.set(x.symbol, +(x.marketCap || x.mcap || x.cap)));
         else Object.keys(m).forEach(k => map.set(k, +(m[k] && typeof m[k] === "object" ? m[k].marketCap : m[k])));
         return map.size ? map : null;
@@ -436,9 +456,22 @@
       try { return (await A.futuresMeta()) || []; } catch (e) { return []; }
     });
   }
+  /* OI with its label preserved (audit A10/B-H3): {value, source,
+     demo}. Simulated OI is only ever shown labeled simulated. */
+  async function openInterestInfo(symbol) {
+    try {
+      if (typeof A.openInterestInfo === "function") {
+        const info = await A.openInterestInfo(symbol);
+        return { value: fin(info.openInterest) ? +info.openInterest : null,
+          source: info.source, demo: info.source === "demo" };
+      }
+      const v = await A.openInterest(symbol);
+      return { value: fin(v) ? +v : null, source: null, demo: false };
+    } catch (e) { return { value: null, source: null, demo: false }; }
+  }
   async function openInterest(symbol) {
-    try { const v = await A.openInterest(symbol); return fin(v) ? +v : null; }
-    catch (e) { return null; }
+    const info = await openInterestInfo(symbol);
+    return info.demo ? null : info.value;
   }
   /* Exact rolling change: price now vs price exactly `hours` ago.
      Prefers FFT_API.rollingChange; else reads it off a 1m/5m series. */
@@ -450,16 +483,23 @@
   }
   function rollingFromSeries(k, hours) {
     if (!k.length) return null;
+    /* Fallback only (exact path is rollingChange): price at target =
+       OPEN of the candle containing (lastTime - hours), matching the
+       exact definition's then-price; tolerance one candle. */
     const now = k[k.length - 1].close, target = k[k.length - 1].time - hours * 36e5;
     let best = null;
     for (const c of k) { if (c.time <= target) best = c; else break; }
-    if (!best || Math.abs(best.time - target) > 11 * 6e4) return null;
-    return (now / best.close - 1) * 100;
+    if (!best || target - best.time > 11 * 6e4) return null;
+    return (now / best.open - 1) * 100;
   }
   async function rolling(symbol, hours, market) {
     if (typeof A.rollingChange === "function") {
       try {
+        /* rollingChange returns an OBJECT {changePct,...} — checking
+           fin() on it always failed and silently used the candle-
+           boundary approximation (audit B-M1). */
         const v = await A.rollingChange(symbol, hours, { market: market || "spot" });
+        if (v && fin(v.changePct)) return +v.changePct;
         if (fin(v)) return +v;
       } catch (e) { /* compute locally */ }
     }
@@ -495,8 +535,35 @@
   const uid = p => p + "-" + (++uidSeq);
   const kpi = (label, value, sub) =>
     `<div class="kpi"><span>${label}</span><b>${value}</b>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
-  const demoNote = () => isDemo()
-    ? `<div class="banner show">Live exchange data is unreachable from this browser right now (network, CORS or regional block), so you are seeing clearly-labeled <b>simulated data</b> — one coherent simulated market, same price in every tool. The tool logic is identical.</div>` : "";
+  /* Demo banner from the tool's OWN results where passed (audit
+     B-H3): any result with source/demo = simulated shows the banner,
+     regardless of what a concurrent hero/preview poll labeled last.
+     With no arguments it falls back to the global flag. */
+  const isDemoResult = r => !!r && (r === "demo" || r.source === "demo" ||
+    r.demo === true || (Array.isArray(r) && r.some(isDemoResult)));
+  const demoNote = (...results) => {
+    const demo = results.length ? results.some(isDemoResult) : isDemo();
+    const stale = results.some(r => r && r.stale);
+    if (demo) return `<div class="banner show">Live exchange data is unreachable from this browser right now (network, CORS or regional block), so you are seeing clearly-labeled <b>simulated data</b> — one coherent simulated market, same price in every tool. The tool logic is identical.</div>`;
+    if (stale) return `<div class="banner show">Showing <b>last-good (stale) data</b> — the live feed is unreachable right now and reconnecting. Values below are real but not current.</div>`;
+    return "";
+  };
+  /* Null funding is unavailable, never 0.0000% (audit A6). */
+  const fmtFunding = fund => fund && fin(fund.lastFundingRate)
+    ? (+fund.lastFundingRate * 100).toFixed(4) + "%" +
+      (fin(fund.fundingIntervalHours) && +fund.fundingIntervalHours !== 8
+        ? " /" + fund.fundingIntervalHours + "h" : "")
+    : "—";
+  const fundingSub = fund => !fund || !fin(fund.lastFundingRate)
+    ? "funding unavailable on this venue"
+    : (fund.nextFundingTime ? "next " + tstr(+fund.nextFundingTime) : "") +
+      (fin(fund.fundingIntervalHours) ? " · settles /" + fund.fundingIntervalHours + "h" : "");
+  /* Refresh clears BOTH caches (audit B-M13): tools cache alone left
+     API klines/tickers/meta serving identical data as "refreshed". */
+  const clearAllCaches = () => {
+    cache.clear();
+    try { if (typeof A.clearCache === "function") A.clearCache({ keepHero: true }); } catch (e) {}
+  };
   const table = (head, rows, clsName) =>
     `<div class="tablewrap"><table${clsName ? ` class="${clsName}"` : ""}><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   const chartWrap = (title, id, clsName) =>
@@ -699,7 +766,9 @@
       const cur = k.filter(c => c.time >= start);
       const prev = k.filter(c => c.time >= prevStart && c.time < start);
       out[p] = { start, prevStart, tf, value: vwapValue(cur), prevValue: vwapValue(prev),
-        bars: cur.length, prevBars: prev.length };
+        bars: cur.length, prevBars: prev.length, source: k.source };
+      if (k.source === "demo") out.source = "demo";
+      else if (!out.source) out.source = k.source;
     }));
     return out;
   }
@@ -726,7 +795,7 @@
       cursor = prevAnchorStart(period === "M" ? "M" : period, start);
       if (cursor >= start) break;
     }
-    return { tf, sessions, klines: k };
+    return { tf, sessions, klines: k, source: k.source, demo: k.source === "demo" };
   }
 
   /* ---------------- confluence / zones / signals ---------------- */
@@ -738,7 +807,7 @@
       ticker(symbol, market)
     ]);
     const rows = [];
-    let score = 0, available = 0;
+    let score = 0, available = 0, demo = isDemoResult(vwaps) || isDemoResult(tick);
     /* v4.4 accuracy fix: price-vs-EMA/VWAP votes use the LIVE price.
        Using each timeframe's last closed close meant the 1W row could
        vote bullish (old weekly close above yearly VWAP) while the
@@ -748,6 +817,7 @@
       ? +tick.lastPrice : null;
     for (const [tf, anchor] of CONF_TFS) {
       const k = await K(symbol, tf, 520, market);
+      if (k.source === "demo") demo = true;
       const closed = k.slice(0, -1); /* closed-candle reads: no repaint */
       const c = closes(closed), closedPrice = c.length ? c[c.length - 1] : null;
       if (livePrice === null && k.length) livePrice = k[k.length - 1].close;
@@ -776,7 +846,8 @@
         livePrice: k.length ? k[k.length - 1].close : null });
     }
     const price = pickPrice(tick && tick.lastPrice, livePrice);
-    return { rows, score, available, price, vwaps };
+    return { rows, score, available, price, vwaps, demo,
+      source: demo ? "demo" : (tick && tick.source) };
   }
   const verdictOf = (score, available) => {
     const total = available || 20;
@@ -795,7 +866,8 @@
     ]);
     const c = closes(k), price = pickPrice(tick && tick.lastPrice, c.length ? c[c.length - 1] : null);
     if (!fin(price) || price <= 0)
-      return { price: null, atr: null, klines: k, zones: [], swing: null };
+      return { price: null, atr: null, klines: k, zones: [], swing: null,
+        source: k.source, demo: k.source === "demo" };
     const atr = lastVal(ind.atr(k, 14)) || price * 0.01;
     const cands = [];
     const add = (p, src, family, weight) => { if (fin(p) && p > 0) cands.push({ price: p, src, family, weight }); };
@@ -855,7 +927,9 @@
         type: m.center >= price ? "Resistance" : "Support",
         dist: (m.center / price - 1) * 100 };
     }).sort((a, b) => Math.abs(a.dist) - Math.abs(b.dist));
-    return { price, atr, klines: k, zones, swing };
+    const demo = [k, k4, kd, tick, vwaps, sessD, sessW].some(isDemoResult);
+    return { price, atr, klines: k, zones, swing, demo,
+      source: demo ? "demo" : k.source };
   }
 
   function divergence(klines, series) {
@@ -886,26 +960,34 @@
   /* ================================================================
      1. ORDER FLOW
      ================================================================ */
+  /* Aggregated depth is a SPOT book on every venue (audit B-H1) —
+     labeled spot everywhere it feeds futures tools. The single-venue
+     fallback is explicitly spot too, with its source preserved. */
   async function aggregatedBook(symbol) {
     const x = X();
     if (x && x.aggregatedDepth) {
       try {
         const agg = await x.aggregatedDepth(symbol);
-        if (agg && agg.bids && agg.bids.length && agg.asks && agg.asks.length) return agg;
+        if (agg && ((agg.bids && agg.bids.length) || (agg.asks && agg.asks.length))) return agg;
         if (agg && agg.venues) {
-          /* venues answered empty (demo/blocked): fall back to single book, labeled */
-          const d = await A.depth(symbol, 50);
-          return { venues: agg.venues, bids: d.bids, asks: d.asks, fallback: true };
+          const d = await A.depth(symbol, 50, "spot");
+          return { venues: agg.venues, bids: d.bids, asks: d.asks, fallback: true,
+            market: "spot", source: d.source, demo: d.source === "demo",
+            crossed: d.crossed, locked: d.locked,
+            imbalanceScope: "single-venue spot fallback book, displayed levels only" };
         }
       } catch (e) { /* fall through */ }
     }
-    const d = await A.depth(symbol, 50);
-    return { venues: [{ venue: "Single venue", ok: true }], bids: d.bids, asks: d.asks, fallback: true };
+    const d = await A.depth(symbol, 50, "spot");
+    return { venues: [{ venue: "Single venue", ok: true }], bids: d.bids, asks: d.asks,
+      fallback: true, market: "spot", source: d.source, demo: d.source === "demo",
+      crossed: d.crossed, locked: d.locked,
+      imbalanceScope: "single-venue spot fallback book, displayed levels only" };
   }
   const orderFlowTool = {
     id: "order-flow", name: "Order Flow",
     tags: ["Session VP", "Bar Stats", "CVD", "Liquidations"],
-    desc: "Live candles with CVD and anchored VWAPs, Bar Stats, daily/weekly/monthly session volume profiles with naked POCs, $20M+ whale bubbles, liquidations and the 7-exchange aggregated depth ladder.",
+    desc: "Live candles with CVD and anchored VWAPs, Bar Stats, daily/weekly/monthly session volume profiles with naked POCs, $20M+ whale bubbles, liquidations and the 7-exchange aggregated spot depth ladder.",
     related: ["footprint", "volume-profile", "confluence-zones", "signals"],
     stats: [["7", "Exchanges in the ladder"], ["$20M+", "Whale bubble filter"], ["D / W / M", "Session profiles"], ["0", "Installs or API keys"]],
     guide: GUIDE("Price tells you what happened; order flow hints at who pushed it. Candles carry daily/weekly/monthly anchored VWAPs, CVD tracks aggressive buying versus selling from exact taker-buy candle data, Bar Stats flags standout bars against the prior 60, session profiles mark where each period did its business, and the ladder aggregates resting size across up to seven venues.",
@@ -913,7 +995,8 @@
        "CVD rising with price confirms buyers; price making a new high while CVD does not is a divergence warning.",
        "A naked POC (a prior session's busiest price, not revisited since) often acts like a magnet.",
        "Bar Stats cells highlighted at 2.5σ+ versus the prior 60 bars are where something unusual happened.",
-       "Venues that are region-blocked or offline are listed as unavailable instead of being silently faked."],
+       "Venues that are region-blocked or offline are listed as unavailable instead of being silently faked.",
+       "The aggregated depth ladder is a spot book merged across venues (labeled spot), even in Futures mode — perpetual resting size is not merged into it."],
       [["Where does the data come from?", "Public order-book, trade, candle and liquidation endpoints (Binance, Bybit, OKX, Bitget, Gate, HTX, Coinbase), queried from your browser. No account or API key is involved."],
        ["Is delta exact?", "On Binance candles, yes: delta = 2 × taker-buy volume − total volume, straight from the exchange. Aggregated spot+futures sums both Binance books."],
        ["What is a whale bubble?", "Aggressive trades summed per price level per candle; clusters at or above your threshold ($20M / $50M / $100M) are drawn as bubbles — green buying, purple selling."],
@@ -933,7 +1016,7 @@
       bar.querySelector("#" + tfId).onchange = e => { S.tf = e.target.value; update(); };
       wireSeg(bar, "of-market", v => { S.market = v; update(); });
       wireSeg(bar, "of-whale", v => { S.whaleMin = +v; update(); });
-      bar.querySelector("#of-refresh").onclick = () => { cache.clear(); update(); };
+      bar.querySelector("#of-refresh").onclick = () => { clearAllCaches(); update(); };
 
       async function update() {
         setLoading(out, `Loading aggregated order flow…`);
@@ -949,24 +1032,30 @@
         /* CVD from candle delta, anchored */
         const anchorTime = S.cvdAnchor === "week" ? anchorStart("W")
           : S.cvdAnchor === "24h" ? Date.now() - 864e5 : anchorStart("D");
+        /* Unknown taker delta (Bybit/OKX candles) => CVD unknown from
+           that bar on, never a flat 0 or resumed accumulation (A10). */
         const cvdOf = series => {
-          let acc = 0;
+          let acc = 0, unknown = false;
           return series.map(c => {
-            if (c.time >= anchorTime && fin(c.takerBuy)) acc += (2 * c.takerBuy - c.volume) * c.close;
-            return c.time >= anchorTime ? acc : null;
+            if (c.time < anchorTime) return null;
+            if (!fin(c.takerBuy)) unknown = true;
+            if (unknown) return null;
+            acc += (2 * c.takerBuy - c.volume) * c.close;
+            return acc;
           });
         };
         let cvd = cvdOf(k);
         if (kSpot) {
           const byTime = new Map(kSpot.map(c => [c.time, c]));
-          let acc = 0;
+          let acc = 0, unknown = false;
           cvd = k.map(c => {
             const s = byTime.get(c.time);
-            if (c.time >= anchorTime) {
-              if (fin(c.takerBuy)) acc += (2 * c.takerBuy - c.volume) * c.close;
-              if (s && fin(s.takerBuy)) acc += (2 * s.takerBuy - s.volume) * s.close;
-            }
-            return c.time >= anchorTime ? acc : null;
+            if (c.time < anchorTime) return null;
+            if (!fin(c.takerBuy) || !s || !fin(s.takerBuy)) unknown = true;
+            if (unknown) return null;
+            acc += (2 * c.takerBuy - c.volume) * c.close;
+            acc += (2 * s.takerBuy - s.volume) * s.close;
+            return acc;
           });
         }
         const cvdNow = lastVal(cvd);
@@ -1027,7 +1116,7 @@
         const maxCum = Math.max(cumAsk, cumBid, 0.0001);
         const liveVenues = (agg.venues || []).filter(v => v.ok && !v.excluded);
         const venueStrip = (agg.venues || []).map(v =>
-          `<span class="tag" style="${v.ok && !v.excluded ? "" : "opacity:.45"}">${esc(v.venue)}${v.ok && !v.excluded ? " ●" : v.excluded ? " (stale)" : " ○"}</span>`).join(" ");
+          `<span class="tag" style="${v.ok && !v.excluded ? "" : "opacity:.45"}">${esc(v.venue)}${v.crossed ? " (crossed, excluded)" : v.excluded ? " (excluded)" : v.ok && v.stale ? " (stale)" : v.ok ? " ●" : " ○"}</span>`).join(" ");
         const ladderRow = (r, side) => {
           const wall = medQty > 0 && r.qty >= medQty * 3;
           return `<tr class="ladder"><td class="${side === "bid" ? "pos" : "neg"}">${fmt(r.price)}</td>
@@ -1042,7 +1131,8 @@
         if (!alive()) return;
         if (!prints.length && trades.length) {
           prints = trades.map(t => ({ time: t.time, price: t.price, qty: t.qty,
-            usd: t.qty * t.price, isBuyerMaker: t.isBuyerMaker, venue: "Binance" }))
+            usd: t.qty * t.price, isBuyerMaker: t.isBuyerMaker,
+            venue: trades.source || "tape", market: mkt }))
             .sort((a, b) => b.usd - a.usd).slice(0, 10);
         }
         const printsAreWhales = prints.length && prints[0].usd >= 100000;
@@ -1052,23 +1142,27 @@
         const curSess = sess.sessions[0];
         const naked = sess.sessions.filter(s => s.naked).slice(0, 6);
         /* estimated liquidation levels (model, labeled) */
-        const oi = await openInterest(S.symbol);
+        const oiInfo = await openInterestInfo(S.symbol);
+        const oi = oiInfo.value;
         if (!alive()) return;
         const liqLevels = [10, 25, 50, 75, 100].map(lev => ({
           lev, long: price * (1 - 0.92 / lev), short: price * (1 + 0.92 / lev) }));
 
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(k, tick, agg, oiInfo) + `
         <div class="kpis">
-          ${kpi("Price", fmt(price), pct(tick && tick.priceChangePercent) + " 24H · " + esc(S.market === "agg" ? "spot+futures" : S.market))}
-          ${kpi("Best bid / ask (agg)", agg.bids.length ? fmt(agg.bids[0][0]) + " / " + fmt(agg.asks[0][0]) : "—",
-            agg.fallback ? "single-venue fallback book" : liveVenues.length + " venues merged")}
+          ${kpi("Price", fmt(price), pct(tick && tick.priceChangePercent) + " 24H · " + esc(S.market === "agg" ? "spot+futures" : S.market) +
+            (tick && tick.stale ? " · stale ticker" : ""))}
+          ${kpi("Best bid / ask (agg spot)", agg.bids.length && agg.asks.length ? fmt(agg.bestBid ?? agg.bids[0][0]) + " / " + fmt(agg.bestAsk ?? agg.asks[0][0]) : "—",
+            (agg.fallback ? "single-venue spot fallback book" : liveVenues.length + " spot venues merged") +
+            (agg.crossed ? " · crossed tops" : agg.locked ? " · locked" : agg.oneSided ? " · one-sided" : ""))}
           ${kpi("CVD (" + (S.cvdAnchor === "week" ? "weekly" : S.cvdAnchor === "24h" ? "24H" : "session") + ")", usd(cvdNow),
             cvdNow === null ? "no taker data" : cvdNow >= 0 ? "net aggressive buying" : "net aggressive selling")}
           ${kpi("CVD divergence", div.bear ? "Bearish" : div.bull ? "Bullish" : "None",
             div.bear ? "price HH, CVD LH" : div.bull ? "price LL, CVD HL" : "price and CVD agree")}
-          ${kpi("Open interest", oi === null ? "—" : fmt(oi, 0) + " contracts", oi === null ? "" : usd(oi * price))}
+          ${kpi("Open interest (perp)", oi === null ? "—" : fmt(oi, 0) + " base units",
+            oi === null ? "unavailable" : usd(oi * price) + (oiInfo.demo ? " · simulated" : ""))}
         </div>
-        <p style="margin-bottom:12px">${venueStrip}${agg.fallback ? ` <span class="small muted">— aggregated venues unreachable, showing the fallback book</span>` : ""}</p>
+        <p style="margin-bottom:12px">${venueStrip}${agg.fallback ? ` <span class="small muted">— aggregated spot venues unreachable, showing the single-venue spot fallback book</span>` : ` <span class="small muted">— spot books merged; imbalance/balance covers ${esc(agg.imbalanceScope || "displayed bins only")}</span>`}</p>
         <div class="cols">
           <div>
             ${chartWrap("Price (" + esc(S.tf) + ") · anchored VWAPs · whale bubbles ≥ " + usd(S.whaleMin), "of-price", "tall")}
@@ -1103,24 +1197,24 @@
               `<span class="tag" style="color:${PURPLE}">${fmt(s.vp.poc)} · ${dstr(s.start)}</span>`).join(" ")}</p>`
               : note("No naked POCs in the sessions checked — every prior POC has been revisited.")}
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:18px 0 8px">
-              <h3 style="margin:0">Aggregated depth ladder</h3>
+              <h3 style="margin:0">Aggregated spot depth ladder</h3>
               ${segHtml("of-ladder", [[0.25, "±0.25%"], [0.5, "±0.5%"], [1, "±1%"], [2.5, "±2.5%"], [5, "±5%"], [10, "±10%"]], S.ladderRange)}
             </div>
             ${table(["Price", "Size", "Cumulative", "Depth"],
               askRows.slice().reverse().map(r => ladderRow(r, "ask"))
-                .concat([`<tr><td colspan="4" style="text-align:center;color:${AMBER}"><b>${fmt(price)}</b> · spread ${agg.bids.length ? fmt(agg.asks[0][0] - agg.bids[0][0]) : "—"}</td></tr>`])
+                .concat([`<tr><td colspan="4" style="text-align:center;color:${AMBER}"><b>${fmt(price)}</b> · binned ladder spread ${agg.bids.length && agg.asks.length ? fmt(agg.asks[0][0] - agg.bids[0][0]) : "—"}${fin(agg.spread) ? " · raw top spread " + fmt(agg.spread) : ""}${agg.crossed ? " · crossed" : agg.locked ? " · locked" : ""}</td></tr>`])
                 .concat(bidRows.map(r => ladderRow(r, "bid"))))}
             <h3 style="margin:18px 0 8px">Whale prints ${printsAreWhales ? "(≥ $100k)" : "(largest recent — none ≥ $100k in window)"}</h3>
-            ${prints.length ? table(["Time", "Side", "USD value", "Price", "Venue"],
+            ${prints.length ? table(["Time", "Side", "USD value", "Price", "Venue · market"],
               prints.slice(0, 10).map(w => `<tr class="ladder"><td>${tstr(w.time)}</td>
                 <td style="color:${w.isBuyerMaker ? PURPLE : GREEN}">${w.isBuyerMaker ? "Sell" : "Buy"}</td>
-                <td>${usd(w.usd)}</td><td>${fmt(w.price)}</td><td>${esc(w.venue || "")}</td></tr>`))
+                <td>${usd(w.usd)}</td><td>${fmt(w.price)}</td><td>${esc(w.venue || "")}${w.market ? " · " + esc(w.market) : ""}</td></tr>`))
               : note("No trade prints available from this browser right now.")}
             ${clusterList.length ? note("Largest aggregated cluster in the recent tape: " + usd(clusterList[0].usd) +
               " " + clusterList[0].side + " near " + fmt(clusterList[0].price) + " (" + clusterList[0].n + " prints). Bubbles draw at ≥ " + usd(S.whaleMin) + ".") : ""}
-            <h3 style="margin:18px 0 8px">Liquidations</h3>
+            <h3 style="margin:18px 0 8px">Liquidations <span class="small muted">(Binance futures — perpetuals only${S.market === "spot" ? ", shown as perp context in Spot mode" : ""})</span></h3>
             <div id="of-liq"><p class="muted small">Connecting to the liquidation stream…</p></div>
-            <p class="small" style="margin-top:10px"><b>Estimated liquidation levels</b> <span class="muted">(model: isolated-margin wipeout prices by leverage, not exchange data)</span></p>
+            <p class="small" style="margin-top:10px"><b>Estimated liquidation levels</b> <span class="muted">(perpetuals model: isolated-margin wipeout prices by leverage, not exchange data${S.market === "spot" ? "; spot has no liquidation levels" : ""})</span></p>
             ${table(["Leverage", "Long liq ≈", "Short liq ≈"],
               liqLevels.map(l => `<tr class="ladder"><td>${l.lev}×</td><td style="color:${PURPLE}">${fmt(l.long)}</td><td class="pos">${fmt(l.short)}</td></tr>`))}
             <h3 style="margin:18px 0 8px">Alerts</h3>
@@ -1208,7 +1302,8 @@
   async function footprintData(symbol, tf, market, maxCandles) {
     const k = await K(symbol, tf, maxCandles + 6, market);
     const candles = k.slice(-maxCandles);
-    if (!candles.length) return { candles: [], trades: [], grid: [], coverage: 0 };
+    if (!candles.length) return { candles: [], trades: [], grid: [], coverage: 0,
+      complete: false, source: k.source, market };
     const start = candles[0].time, end = Date.now();
     let trades = [];
     try {
@@ -1216,11 +1311,19 @@
     } catch (e) { trades = []; }
     if (!trades || !trades.length) {
       try { trades = await A.aggTrades(symbol, 1000, NEW_API ? { market } : undefined); } catch (e) { trades = []; }
+      if (trades) trades.complete = false; /* recent-tape fallback */
     }
-    trades = (trades || []).filter(t => t.time >= start && t.time <= end + TF_MS[tf]);
+    /* Propagate tape completeness/source (audit B-H4): previously
+       .complete was discarded and capped/fallback/demo tape looked
+       identical to complete tape. */
+    const tapeMeta = { complete: !!(trades && trades.complete),
+      capped: !!(trades && trades.capped),
+      source: trades && trades.source, market,
+      demo: (trades && trades.source === "demo") || k.source === "demo" };
+    trades = (trades || []).filter(t => t.time >= start && t.time <= end);
     const lo = Math.min.apply(null, candles.map(c => c.low));
     const hi = Math.max.apply(null, candles.map(c => c.high));
-    return { candles, trades, lo, hi };
+    return { candles, trades, lo, hi, ...tapeMeta, candleSource: k.source };
   }
   function buildGrid(candles, trades, tf, rowsTarget, plotH) {
     const lo0 = Math.min.apply(null, candles.map(c => c.low));
@@ -1356,9 +1459,9 @@
       ctx.fillStyle = C.axis;
       ctx.fillText("Vol " + CH.fmtCompact(s.volume), cx + colW / 2, h - footerH + 27);
       ctx.fillStyle = C.up;
-      ctx.fillText(CH.fmtCompact(s.buyVol || 0), cx + colW * 0.27, h - footerH + 40);
+      ctx.fillText(s.buyVol === null || s.buyVol === undefined ? "—" : CH.fmtCompact(s.buyVol), cx + colW * 0.27, h - footerH + 40);
       ctx.fillStyle = C.sellPurple;
-      ctx.fillText(CH.fmtCompact(s.sellVol || 0), cx + colW * 0.74, h - footerH + 40);
+      ctx.fillText(s.sellVol === null || s.sellVol === undefined ? "—" : CH.fmtCompact(s.sellVol), cx + colW * 0.74, h - footerH + 40);
     });
     ctx.fillStyle = C.axis; ctx.font = "9.5px Inter, sans-serif"; ctx.textAlign = "left";
     ctx.fillText("Δ / Vol / buy·sell", 2, h - 2);
@@ -1395,7 +1498,8 @@
        "Heavy purple selling into a level that refuses to drop suggests absorption by a larger buyer.",
        "The liquidity heatmap records depth snapshots on this device and keeps an archive across reloads (about 2.5 hours at a 12-second cadence, pruned after 72 hours); earlier depth does not exist in public data, gaps where the tool was closed are shown blank, and nothing is interpolated.",
        "36 drawing tools — lines, channels, shapes, Fibonacci/Gann, measure/position and annotations — with selection, drag-to-move, undo/redo and per-symbol persistence on this device.",
-       "Drawings and alerts are saved per symbol on this device. Footprint history is rebuilt from the public trade archive; candles outside the returned tape are marked 'no tape' rather than filled with invented trades."],
+       "Drawings and alerts are saved per symbol on this device. Footprint history is rebuilt from the public trade archive; candles outside the returned tape are marked 'no tape' rather than filled with invented trades.",
+       "The DOM and liquidity heatmap use the aggregated spot book (labeled spot) in both market modes; footprint rows themselves follow the selected market. Tape coverage states whether the returned tape was complete, capped (newest trades kept) or a recent-tape fallback."],
       [["Which timeframes?", "Footprints run on 1m–1h. Higher timeframes need a recorded tape (backend) to fill honestly."],
        ["What does SI mean?", "Stacked imbalance: at least three consecutive diagonal imbalances (≥3×) in one candle. The dashed line marks the stack until price revisits it."],
        ["Why is a candle marked 'no tape'?", "The public trade archive returned no trades inside that candle's window. We show the candle's real delta/volume in the footer instead of fabricating rows."],
@@ -1434,7 +1538,7 @@
       wireSeg(bar, "fp-mode", v => { S.mode = v; update(false); });
       wireSeg(bar, "fp-rows", v => { S.rowsTarget = +v; update(false); });
       wireSeg(bar, "fp-layout", v => { S.layout = +v; update(); });
-      bar.querySelector("#fp-refresh").onclick = () => { cache.clear(); update(); };
+      bar.querySelector("#fp-refresh").onclick = () => { clearAllCaches(); update(); };
 
       const maxCandlesFor = tf => ({ "1m": 36, "3m": 30, "5m": 26, "15m": 18, "30m": 12, "1h": 8 }[tf] || 14);
       let mainGeom = null, mainData = null;
@@ -2401,10 +2505,11 @@
         const panes = S.panes.slice(0, S.layout);
         const datas = await Promise.all(panes.map(p =>
           footprintData(p.symbol, p.tf, S.market, maxCandlesFor(p.tf))));
-        const [tick, sess, meta, oi, agg] = await Promise.all([
+        const [tick, sess, meta, oiInfo, agg] = await Promise.all([
           ticker(S.symbol, S.market), sessionProfiles(S.symbol, S.market, "D", 3),
-          futuresMeta(), openInterest(S.symbol), aggregatedBook(S.symbol)
+          futuresMeta(), openInterestInfo(S.symbol), aggregatedBook(S.symbol)
         ]);
+        const oi = oiInfo.value;
         if (!alive()) return;
         mainData = { ...datas[0], tf: S.tf };
         const price = pickPrice(tick && tick.lastPrice,
@@ -2420,17 +2525,23 @@
             </div>
             <canvas class="chart" id="${i === 0 ? "fp-main" : "fp-pane-" + i}" style="cursor:${S.tool === "cursor" ? "default" : "crosshair"}"></canvas>
           </div>`).join("");
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(mainData, tick, meta, oiInfo, agg) + `
         <div class="kpis">
-          ${kpi("Price", fmt(price), pct(tick && tick.priceChangePercent) + " 24H")}
-          ${kpi("Funding", fund ? (+fund.lastFundingRate * 100).toFixed(4) + "%" : "—",
-            fund && fund.nextFundingTime ? "next " + tstr(+fund.nextFundingTime) : "")}
-          ${kpi("Open interest", oi === null ? "—" : usd(oi * price),
-            oi !== null && S.oiStart ? "Δ since open " + pct((oi / S.oiStart - 1) * 100) : "")}
+          ${kpi("Price", fmt(price), pct(tick && tick.priceChangePercent) + " 24H" + (tick && tick.stale ? " · stale ticker" : ""))}
+          ${kpi("Funding (perp)", fmtFunding(fund), fundingSub(fund))}
+          ${kpi("Open interest (perp)", oi === null ? "—" : usd(oi * price),
+            (oi !== null && S.oiStart ? "Δ since open " + pct((oi / S.oiStart - 1) * 100) : "") +
+            (oiInfo.demo ? " · simulated" : ""))}
           ${kpi("Premium (mark vs index)", fund && fund.markPrice && fund.indexPrice
-            ? pct((+fund.markPrice / +fund.indexPrice - 1) * 100, 3) : "—")}
+            ? pct((+fund.markPrice / +fund.indexPrice - 1) * 100, 3) : "—",
+            fund && fund.markPrice && fund.indexPrice ? "" : "unavailable on this venue")}
           ${kpi("Tape coverage", mainData.candles.length ? "see chart" : "—",
-            mainData.trades.length.toLocaleString() + " trades in window")}
+            mainData.trades.length.toLocaleString() + " trades · " +
+            (mainData.source === "demo" ? "simulated tape"
+              : mainData.complete ? "complete tape (" + esc(mainData.source || "") + ")"
+              : mainData.capped ? "capped — newest trades kept, older candles may be partial"
+              : "partial tape (recent-trades fallback)") +
+            " · candles with ≥1 trade ≠ fully covered")}
         </div>
         <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
           <div style="flex:1 1 640px;min-width:320px">
@@ -2451,10 +2562,10 @@
               </div>
               <div>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                  <h3 style="margin:0">Liquidity heatmap — recorded on this device</h3>
+                  <h3 style="margin:0">Liquidity heatmap (spot book) — recorded on this device</h3>
                   <button class="btn small ghost" id="fp-heat-clear" style="padding:3px 10px;font-size:12px">Clear archive</button>
                 </div>
-                <p class="small muted" id="fp-heat-meta">Recording aggregated depth snapshots every ~3s; archive survives reload. Earlier depth is not published by exchanges.</p>
+                <p class="small muted" id="fp-heat-meta">Recording aggregated spot depth snapshots every ~3s; archive survives reload. Earlier depth is not published by exchanges.</p>
                 <div class="chart-wrap"><canvas class="chart" id="fp-heat"></canvas></div>
               </div>
             </div>
@@ -2465,7 +2576,7 @@
               ${segHtml("fp-profile-mode", [["session", "VPSV session"], ["visible", "Visible range"]], S.profileMode)}
             </div>
             ${chartWrap("", "fp-profile", "small")}
-            <h3 style="margin:16px 0 8px">DOM — aggregated ladder</h3>
+            <h3 style="margin:16px 0 8px">DOM — aggregated spot ladder</h3>
             <div id="fp-dom"></div>
             <h3 style="margin:16px 0 8px">Price alerts</h3>
             <div id="fp-alerts"></div>
@@ -2550,8 +2661,12 @@
             asks.slice().reverse().map(l => row(l, "ask", ca += l[1])).reverse().slice().reverse()
               .concat([`<tr><td colspan="3" style="text-align:center;color:${AMBER}"><b>${fmt(price)}</b></td></tr>`])
               .concat(bids.map(l => row(l, "bid", cb += l[1])))) +
-            note(agg.fallback ? "Single-venue fallback book (aggregated venues unreachable)." :
-              (agg.venues || []).filter(v => v.ok && !v.excluded).length + " venues merged.");
+            note(agg.fallback ? "Single-venue spot fallback book (aggregated spot venues unreachable)."
+              : (agg.venues || []).filter(v => v.ok && !v.excluded).length +
+                " spot venues merged" +
+                ((agg.staleVenues || []).length ? " · stale: " + agg.staleVenues.join(", ") : "") +
+                (agg.crossed ? " · crossed tops" : agg.locked ? " · locked" : "") +
+                ". Imbalance/balance: " + (agg.imbalanceScope || "displayed bins only") + ".");
         }
         renderSideLists();
         async function drawCvd() {
@@ -2561,10 +2676,13 @@
           const series = [];
           const mk = async (market, color, label) => {
             const k = await K(S.symbol, "15m", 160, market);
-            let acc = 0;
+            let acc = 0, unknown = false;
             const data = k.map(c => {
-              if (c.time >= anchor && fin(c.takerBuy)) acc += (2 * c.takerBuy - c.volume) * c.close;
-              return c.time >= anchor ? acc : null;
+              if (c.time < anchor) return null;
+              if (!fin(c.takerBuy)) unknown = true;
+              if (unknown) return null;
+              acc += (2 * c.takerBuy - c.volume) * c.close;
+              return acc;
             });
             series.push({ data, color, label, times: k.map(c => c.time) });
           };
@@ -2647,7 +2765,7 @@
         if (!snaps.length) {
           ctx.fillStyle = C.axis; ctx.font = "11px Inter, sans-serif";
           ctx.fillText("Recording… first depth snapshot incoming", 12, 24);
-          if (meta) meta.textContent = "Recording aggregated depth every ~3s on this device; " +
+          if (meta) meta.textContent = "Recording aggregated spot depth every ~3s on this device; " +
             "the archive (12s cadence, ~2.5h, pruned after 72h) survives reload. " +
             "Earlier depth is not published by exchanges.";
           return;
@@ -2685,7 +2803,7 @@
         if (meta) {
           const gaps = DR.heatGaps(snaps);
           const largest = gaps.reduce((a, g) => Math.max(a, g.ms), 0);
-          meta.textContent = snaps.length + " depth snapshot(s) recorded on this device since " +
+          meta.textContent = snaps.length + " spot depth snapshot(s) recorded on this device since " +
             dtstr(t0) + " (live ~3s, archive 12s cadence kept across reloads, pruned after 72h). " +
             (gaps.length
               ? gaps.length + " gap(s) over 1m shown blank — largest " + fmtDur(largest) +
@@ -2699,6 +2817,7 @@
         try {
           const agg = await aggregatedBook(symbol);
           if (symbol !== S.symbol || !agg.bids.length || !agg.asks.length) return;
+          if (agg.demo || agg.source === "demo") return; /* never archive simulated depth as recorded */
           const snap = DR.compactSnap({ t: Date.now(), bids: agg.bids, asks: agg.asks,
             mid: (agg.bids[0][0] + agg.asks[0][0]) / 2 }, 28);
           if (!snap) return;
@@ -2789,7 +2908,7 @@
         if (!alive()) return;
         const cur = k.filter(c => c.time >= start);
         const prev = k.filter(c => c.time >= prevStart && c.time < start);
-        if (cur.length < 4) { out.innerHTML = demoNote() + emptyState("Not enough candles", "The source feed returned too few candles for this period."); return; }
+        if (cur.length < 4) { out.innerHTML = demoNote(k, tick) + emptyState("Not enough candles", "The source feed returned too few candles for this period."); return; }
         const vp = ind.volumeProfile(cur, S.rows);
         const prevVp = prev.length >= 4 ? ind.volumeProfile(prev, S.rows) : null;
         const price = pickPrice(tick && tick.lastPrice, cur[cur.length - 1].close);
@@ -2803,7 +2922,7 @@
         const dist = p => p === null || p === undefined ? null : (p / price - 1) * 100;
         const levelRow = (name, p, extra) => `<tr><td><b>${name}</b></td><td>${fmt(p)}</td>
           <td class="${cls(dist(p))}">${pct(dist(p))}</td><td style="text-align:left">${extra || ""}</td></tr>`;
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(k, tick) + `
         <div class="kpis">
           ${kpi("POC", fmt(vp.poc), pct(dist(vp.poc)) + " from price")}
           ${kpi("Value area high", fmt(vp.vah), pct(dist(vp.vah)))}
@@ -2814,7 +2933,9 @@
         </div>
         ${chartWrap("Price with " + esc(S.period) + " profile (right panel, same price scale)", "vp-chart", "tall")}
         <div style="height:14px"></div>
-        ${chartWrap("Developing profile — buy (green) / sell (purple) split per row", "vp-profile", "tall")}
+        ${chartWrap(vp.buySellKnown
+          ? "Developing profile — buy (green) / sell (purple) split per row"
+          : "Developing profile — buy/sell split unavailable on this venue (taker data not published)", "vp-profile", "tall")}
         <h3 style="margin:18px 0 8px">Levels</h3>
         ${table(["Level", "Price", "Distance", "Note"], [
           levelRow("POC (developing)", vp.poc, "busiest price of the period"),
@@ -2913,7 +3034,7 @@
         const starts = [];
         for (let s = 0; s < Math.max(S.sessions, 21); s++) starts.push(curStart - s * 864e5);
         const cur = sessionOf(curStart);
-        if (cur.length < 2) { out.innerHTML = demoNote() + emptyState("Session just opened", "Fewer than two 30-minute periods have traded in this session yet."); return; }
+        if (cur.length < 2) { out.innerHTML = demoNote(k30, tick) + emptyState("Session just opened", "Fewer than two 30-minute periods have traded in this session yet."); return; }
         const prev = sessionOf(curStart - 864e5);
         /* letter profile (composite merges selected sessions) */
         const profileCandles = [];
@@ -3037,7 +3158,7 @@
           `${extUp >= 1 ? "upside extension " + extUp.toFixed(1) + "× IB. " : ""}${extDown >= 1 ? "downside extension " + extDown.toFixed(1) + "× IB. " : ""}` +
           `${poorHigh ? "Poor high overhead is unfinished business. " : ""}${poorLow ? "Poor low below is unfinished business. " : ""}` +
           `Rotation factor ${rotation} (${rotation >= 6 ? "choppy, two-sided" : "directional"}).`;
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(k30, tick) + `
         <div class="kpis">
           ${kpi("TPO POC", fmt(pocRow.price), pocRow.count + " letters")}
           ${kpi("Value area", fmt(val) + " – " + fmt(vah), "70% of letters")}
@@ -3168,7 +3289,7 @@
       const { out, bar, alive } = mount(el, `
         <div style="display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center;width:100%">
           <b style="font-size:15px;margin-right:2px">Sector Screener</b>
-          <span id="sec-chip-live" style="${chip}">● LIVE</span>
+          <span id="sec-chip-live" style="${chip}">● CONNECTING</span>
           <span id="sec-chip-coins" style="${chip}">— coins</span>
           <span style="${chip}">${sectorCount} sectors</span>
           <span id="sec-chip-updated" style="${chip}">Updated —</span>
@@ -3202,14 +3323,16 @@
       let rowsData = [], memberData = new Map(), majors = [], caps = null;
       let totalMapped = 0, liveCount = 0;
       const apiMarketOf = m => m === "binance-spot" ? "spot" : "futures";
-      /* Bybit perps: data layer falls back to Bybit when Binance is
-         blocked; venue pinning is not exposed (noted under the table). */
+      /* Venue label from the ACTUAL source (audit B-M): "Bybit perps"
+         selection reads Binance-first, so Binance data must never be
+         chipped as Bybit. */
       const venueLabel = () => {
         if (S.demoShown) return "simulated data";
-        if (S.source === "bybit") return S.market === "binance-spot" ? "Bybit spot" : "Bybit perps";
-        if (S.source === "okx") return "OKX (fallback)";
-        return { "binance-spot": "Binance spot", "binance-futures": "Binance futures",
-          "bybit-perps": "Bybit perps" }[S.market] || S.market;
+        const mkt = apiMarketOf(S.market) === "spot" ? "spot" : "perps";
+        if (S.source === "binance") return "Binance " + mkt;
+        if (S.source === "bybit") return "Bybit " + mkt;
+        if (S.source === "okx") return "OKX " + mkt + " (fallback)";
+        return mkt === "spot" ? "spot (venue n/a)" : "perps (venue n/a)";
       };
       const timeSec = ts => new Date(ts).toLocaleTimeString([],
         { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
@@ -3218,7 +3341,8 @@
         const set = (id, text, style) => { const n = bar.querySelector(id);
           if (n) { n.textContent = text; if (style) n.style.cssText = chip + ";" + style; } };
         const cacheAge = S.showingCache && S.lastUpdate ? Date.now() - S.lastUpdate : 0;
-        const staleShown = S.tickerStale || cacheAge > 90000;
+        /* A snapshot is never LIVE, however fresh (audit B-M). */
+        const staleShown = S.tickerStale || S.showingCache;
         const ageText = ms => ms < 60000 ? Math.max(1, Math.round(ms / 1000)) + "s old"
           : Math.round(ms / 60000) + "m old";
         set("#sec-chip-live",
@@ -3245,6 +3369,7 @@
               : "Fetching tickers…")
           : (S.weighting === "median" ? "Median member change"
               : S.capsState === "live" ? "Cap-weighted · live market caps, 20% cap"
+              : S.capsState === "stale" ? "Cap-weighted · stale market caps, 20% cap"
               : S.capsState === "loading" ? "Cap-weighted · loading market caps…"
               : "Cap-weighted · relative weights, 20% cap");
         const prog = bar.querySelector("#sec-prog");
@@ -3424,9 +3549,10 @@
         const notes = out.querySelector("#sec-notes");
         if (notes) notes.innerHTML =
           (S.market === "bybit-perps"
-            ? note("Bybit perps selected: the data layer reads Binance USDT-M with automatic Bybit fallback when Binance is unreachable; per-venue pinning is not exposed by the public API layer.") : "") +
+            ? note("Bybit perps selected: the data layer reads Binance USDT-M first with automatic Bybit/OKX fallback when Binance is unreachable; the chip above names the venue that actually answered — per-venue pinning is not exposed by the public API layer.") : "") +
           note("Exact rolling change versus the price 1H / 4H / 24H ago (1m candles for 1H/4H; 24H paints first, 1H/4H fill in as coins scan). " +
             (S.capsState === "live" ? "Cap-weighting uses live market caps."
+              : S.capsState === "stale" ? "Cap-weighting uses stale (last-good) market caps."
               : S.capsState === "loading" ? "Market caps loading — cap-weighting uses relative weights until they land."
               : "Market-cap feed unavailable — cap-weighting uses the map's relative weights.") +
             " Auto-refreshes every 60 seconds (paused while the tab is hidden). Click a sector for its coins." +
@@ -3460,7 +3586,7 @@
         totalMapped = snap.totalMapped || 0;
         liveCount = snap.liveCount || 0;
         caps = null;
-        S.capsState = snap.capsLive ? "live" : "loading";
+        S.capsState = "loading"; /* snapshot caps are not live caps */
         S.lastUpdate = snap.t;
         S.priceUpdate = snap.t;
         S.cacheAgeMs = Date.now() - snap.t;
@@ -3492,7 +3618,7 @@
         mcaps().then(m => {
           if (!current()) return;
           caps = m;
-          S.capsState = m ? "live" : "unavailable";
+          S.capsState = m ? (m.stale ? "stale" : "live") : "unavailable";
           applyCaps();
           if (rowsData.length) { buildRows(); renderData(); }
           updateChips();
@@ -3588,7 +3714,7 @@
       if (filterSel) filterSel.onchange = () => {
         S.filter = filterSel.value; savePrefs(); renderData();
       };
-      bar.querySelector("#sec-refresh").onclick = () => { cache.clear(); update({ force: true }); };
+      bar.querySelector("#sec-refresh").onclick = () => { clearAllCaches(); update({ force: true }); };
 
       paintCache(S.market); /* instant revisit paint, labeled cached */
       updateChips();
@@ -3619,10 +3745,13 @@
         if (last && last.time === bucket) {
           last.high = Math.max(last.high, c.high); last.low = Math.min(last.low, c.low);
           last.close = c.close; last.volume += c.volume;
-          last.takerBuy = (last.takerBuy || 0) + (c.takerBuy || 0);
+          last.takerBuy = fin(last.takerBuy) && fin(c.takerBuy)
+            ? last.takerBuy + c.takerBuy : null;
         } else out.push({ ...c, time: bucket });
       });
-      return out.slice(-limit);
+      const built = out.slice(-limit);
+      built.source = k.source; built.demo = k.source === "demo";
+      return built;
     }
     return K(symbol, tf, limit, market);
   }
@@ -3665,10 +3794,11 @@
         if (timer) clearInterval(timer);
         if (S.refreshMin) timer = every(el, S.refreshMin * 60000, update);
       });
-      let rowsData = [], caps = null, scanned = 0;
+      let rowsData = [], caps = null, scanned = 0, dataMeta = null;
       async function update() {
         setLoading(out, `Scanning ${esc(S.market)} RSI (${esc(S.tf)})…`, "rs-prog");
         const [tick, capMap] = await Promise.all([tickers(S.market), mcaps()]);
+        dataMeta = tick;
         if (!alive()) return;
         caps = capMap;
         const mcapSel = bar.querySelector("#rs-mcap");
@@ -3688,7 +3818,7 @@
           const rsiArr = ind.rsi(c, 14);
           return { symbol: sym, price: tmap.get(sym).lastPrice,
             ch24: tmap.get(sym).priceChangePercent, vol24: tmap.get(sym).quoteVolume,
-            rsiLive: lastVal(rsiArr), rsiClosed: prevVal(rsiArr),
+            rsiLive: lastVal(rsiArr), rsiClosed: prevVal(rsiArr), source: k.source,
             mcap: mcapOf(caps, sym), closes: c.slice(-40),
             r15: null, r1h: null, r4h: null, r1d: null };
         }, { concurrency: 12, onProgress: (d, t) => setProgress(out, "rs-prog", d, t, "RSI scan") }))
@@ -3715,7 +3845,7 @@
         return sortRows(rows, S.sort);
       }
       function renderTable(doEnrich) {
-        if (!rowsData.length) { out.innerHTML = demoNote() + emptyState("No RSI data", "The scan returned no usable symbols."); return; }
+        if (!rowsData.length) { out.innerHTML = demoNote(dataMeta) + emptyState("No RSI data", "The scan returned no usable symbols."); return; }
         const rows = filtered();
         const shown = rows.slice(0, 80);
         const obCount = rowsData.filter(r => r.rsiLive >= S.ob).length;
@@ -3723,13 +3853,13 @@
         const cols = [
           { key: "symbol", label: "Symbol" }, { key: "price", label: "Price" },
           { key: "ch24", label: "24H" }, { key: "spark", label: "Trend" },
-          { key: "rsiLive", label: "RSI live" }, { key: "rsiClosed", label: "RSI closed (C)" },
+          { key: "rsiLive", label: "RSI forming" }, { key: "rsiClosed", label: "RSI closed (C)" },
           { key: "r15", label: "15m C" }, { key: "r1h", label: "1H C" },
           { key: "r4h", label: "4H C" }, { key: "r1d", label: "1D C" },
           { key: "mcap", label: "Market cap" }, { key: "state", label: "State" }];
         const rsiCell = v => v === null || v === undefined ? "<td>—</td>"
           : `<td class="${v >= S.ob ? "neg" : v <= S.os ? "pos" : ""}"><b>${v.toFixed(1)}</b></td>`;
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(dataMeta, rowsData) + `
         <div class="kpis">
           ${kpi("Overbought (≥" + S.ob + ")", obCount, "on " + esc(S.tf) + " live RSI")}
           ${kpi("Oversold (≤" + S.os + ")", osCount)}
@@ -3790,10 +3920,11 @@
         if (timer) clearInterval(timer);
         if (S.refreshMin) timer = every(el, S.refreshMin * 60000, update);
       });
-      let rowsData = [], caps = null;
+      let rowsData = [], caps = null, dataMeta = null;
       async function update() {
         setLoading(out, `Loading all USDT-M perpetuals…`, "fs-prog");
         const [tick, meta, capMap] = await Promise.all([tickers("futures"), futuresMeta(), mcaps()]);
+        dataMeta = [tick, meta];
         if (!alive()) return;
         caps = capMap;
         const mcapBox = bar.querySelector("#fs-mcap50");
@@ -3805,13 +3936,15 @@
         const list = perps.length ? perps : tick.filter(t => t.symbol.endsWith("USDT"));
         rowsData = (await scan(list, async t => {
           const m = mmap.get(t.symbol) || {};
-          const [{ k }, oi] = await Promise.all([
-            rollingSeries(t.symbol, "futures", 24), openInterest(t.symbol)]);
+          const [{ k }, oiInfo] = await Promise.all([
+            rollingSeries(t.symbol, "futures", 24), openInterestInfo(t.symbol)]);
+          const oi = oiInfo.demo ? null : oiInfo.value;
           return { symbol: t.symbol, price: t.lastPrice, vol24: t.quoteVolume,
             h1: rollingFromSeries(k, 1), h4: rollingFromSeries(k, 4),
             h12: rollingFromSeries(k, 12), h24: rollingFromSeries(k, 24) ?? t.priceChangePercent,
             funding: fin(m.lastFundingRate) ? +m.lastFundingRate * 100 : null,
-            fundingHrs: m.fundingIntervalHours || m.fundingInterval || 8,
+            fundingHrs: fin(m.fundingIntervalHours) ? +m.fundingIntervalHours : null,
+            source: k.source, oiDemo: oiInfo.demo,
             nextFunding: m.nextFundingTime ? +m.nextFundingTime : null,
             oiUsd: oi === null ? null : oi * t.lastPrice,
             mcap: mcapOf(caps, t.symbol) };
@@ -3821,7 +3954,7 @@
         renderTable();
       }
       function renderTable() {
-        if (!rowsData.length) { out.innerHTML = demoNote() + emptyState("No futures data", "The perpetuals feed returned nothing usable."); return; }
+        if (!rowsData.length) { out.innerHTML = demoNote(dataMeta) + emptyState("No futures data", "The perpetuals feed returned nothing usable."); return; }
         let rows = rowsData.slice();
         if (S.search) rows = rows.filter(r => r.symbol.includes(S.search));
         if (S.mcapMin50 && caps) rows = rows.filter(r => (r.mcap || 0) >= 5e7);
@@ -3835,12 +3968,13 @@
           { key: "h24", label: "24H" }, { key: "funding", label: "Funding" },
           { key: "oiUsd", label: "Open interest" }, { key: "vol24", label: "24H volume" },
           { key: "mcap", label: "Market cap" }];
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(dataMeta, rowsData) + `
         <div class="kpis">
           ${kpi("Perpetuals", rowsData.length.toLocaleString(), "USDT-M")}
           ${kpi("Total open interest", usd(totalOi))}
           ${kpi("Highest funding", fundSorted.length ? esc(fundSorted[0].symbol) : "—",
-            fundSorted.length ? fundSorted[0].funding.toFixed(4) + "% /" + fundSorted[0].fundingHrs + "h" : "")}
+            fundSorted.length ? fundSorted[0].funding.toFixed(4) + "%" +
+              (fundSorted[0].fundingHrs ? " /" + fundSorted[0].fundingHrs + "h" : " (interval n/a)") : "")}
           ${kpi("Lowest funding", fundSorted.length ? esc(fundSorted[fundSorted.length - 1].symbol) : "—",
             fundSorted.length ? fundSorted[fundSorted.length - 1].funding.toFixed(4) + "%" : "")}
           ${kpi("Showing", shown.length + " / " + rows.length)}
@@ -3850,10 +3984,10 @@
           <td class="${cls(r.h1)}">${pct(r.h1)}</td><td class="${cls(r.h4)}">${pct(r.h4)}</td>
           <td class="${cls(r.h12)}">${pct(r.h12)}</td><td class="${cls(r.h24)}">${pct(r.h24)}</td>
           <td class="${r.funding === null ? "" : r.funding > 0.05 ? "neg" : r.funding < -0.05 ? "pos" : ""}">
-            ${r.funding === null ? "—" : r.funding.toFixed(4) + "%"}${r.fundingHrs !== 8 ? ` <span class="tag">/${r.fundingHrs}h</span>` : ""}</td>
+            ${r.funding === null ? "—" : r.funding.toFixed(4) + "%"}${r.fundingHrs && r.fundingHrs !== 8 ? ` <span class="tag">/${r.fundingHrs}h</span>` : r.funding !== null && !r.fundingHrs ? ` <span class="tag" title="Venue did not publish the funding interval">interval n/a</span>` : ""}</td>
           <td>${usd(r.oiUsd)}</td><td>${usd(r.vol24)}</td><td>${r.mcap ? usd(r.mcap) : "—"}</td></tr>`).join("")}
         </tbody></table></div>
-        ${note("Rolling change is exact versus 1H/4H/12H/24H ago (5m candle boundaries). Funding settles every 8h unless tagged. Click headers to sort.")}
+        ${note("Rolling change versus the price 1H/4H/12H/24H ago (candle-boundary read). Funding interval is taken from venue data and tagged when it is not 8h; 'interval n/a' means the venue did not publish it — 8h is never assumed. Click headers to sort.")}
         `;
         wireSort(out, S.sort, renderTable);
       }
@@ -3901,10 +4035,11 @@
         const sec = (window.FFT_SECTORS || []).find(s => s.coins.some(c => c.s === base));
         return sec ? sec.name : "Unmapped";
       };
-      let rowsData = [];
+      let rowsData = [], dataMeta = null;
       async function update() {
         setLoading(out, `Scanning trends (${esc(S.tf)}, EMA ${S.emaPeriod}, 1,000 candles)…`, "ts-prog");
         const tick = await tickers(S.market);
+        dataMeta = tick;
         if (!alive()) return;
         const list = tick.filter(t => t.symbol.endsWith("USDT"))
           .sort((a, b) => b.quoteVolume - a.quoteVolume);
@@ -3929,14 +4064,14 @@
             ch24: tmap.get(sym).priceChangePercent, trend, vol,
             flip: liveTrend !== trend ? liveTrend : null,
             dist: (price / ema - 1) * 100, barsSince,
-            score: (trend ? 1 : 0) + (vol ? 1 : 0), closes: c.slice(-40) };
+            score: (trend ? 1 : 0) + (vol ? 1 : 0), closes: c.slice(-40), source: k.source };
         }, { concurrency: 10, onProgress: (d, t) => setProgress(out, "ts-prog", d, t, "Trend scan") }))
           .filter(Boolean);
         if (!alive()) return;
         renderTable();
       }
       function renderTable() {
-        if (!rowsData.length) { out.innerHTML = demoNote() + emptyState("No trend data", "The scan returned no usable symbols."); return; }
+        if (!rowsData.length) { out.innerHTML = demoNote(dataMeta) + emptyState("No trend data", "The scan returned no usable symbols."); return; }
         let rows = S.sector === "all" ? rowsData.slice() : rowsData.filter(r => r.sector === S.sector);
         rows = sortRows(rows, S.sort);
         const shown = rows.slice(0, 150);
@@ -3968,7 +4103,7 @@
               <span class="muted small">${items.filter(([r]) => r.trend).length}/${items.length} above EMA</span></td></tr>` +
             items.map(([r, ri]) => rowHtml(r, ri)).join("")).join("");
         } else body = shown.map(rowHtml).join("");
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(dataMeta, rowsData) + `
         <div class="kpis">
           ${kpi("Both aligned up", up)}${kpi("Both aligned down", down)}
           ${kpi("Mixed", rowsData.length - up - down)}
@@ -4017,7 +4152,9 @@
     const long = avail >= 12 && confl.score / avail >= conf.confMin / 20 && longVotes > shortVotes;
     const short = avail >= 12 && confl.score / avail <= 1 - conf.confMin / 20 && shortVotes > longVotes;
     const base = { mode, tf: conf.tf, zoneTf: conf.zoneTf, price, atr,
-      score: confl.score, available: avail, longVotes, shortVotes, reasons, zones: z.zones, klines: k };
+      score: confl.score, available: avail, longVotes, shortVotes, reasons, zones: z.zones, klines: k,
+      demo: [confl, z, k].some(isDemoResult),
+      source: [confl, z, k].some(isDemoResult) ? "demo" : k.source };
     if (!fin(price) || price <= 0 || !fin(atr))
       return { ...base, trade: false, noTrade: "No usable price/candle data for this symbol right now — no idea is better than a fabricated one." };
     if (!long && !short) {
@@ -4104,7 +4241,7 @@
           <span class="small muted">${esc(x.families.join(" + "))}</span>
           <span class="small ${cls(x.dist)}" style="margin-left:auto">${pct(x.dist)}</span></div>`;
         const sel = S.selected !== null ? z.zones.find(x => Math.abs(x.price - S.selected) < 1e-9) : near[0];
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(z, agg) + `
         <div class="kpis">
           ${kpi("Price", fmt(z.price))}
           ${kpi("ATR (" + esc(S.tf) + ")", fmt(z.atr), pct(z.atr / z.price * 100) + " of price")}
@@ -4119,14 +4256,14 @@
             ${resistance.length ? resistance.map(ladderRow).join("") : note("No resistance zone mapped above price.")}
             <div style="text-align:center;padding:9px;border:1px solid ${AMBER};border-radius:9px;margin:8px 0">
               <b style="font-family:var(--font-mono,monospace);font-size:18px">${fmt(z.price)}</b>
-              <span class="small muted"> live price</span></div>
+              <span class="small muted"> ${esc(S.market)} price${z.demo ? " (simulated)" : ""}</span></div>
             <h3 style="margin:6px 0">Support below</h3>
             ${support.length ? support.map(ladderRow).join("") : note("No support zone mapped below price.")}
             ${sel ? `<div class="panel" style="margin-top:14px;padding:16px">
               <h3>Zone detail — <span style="color:${gradeColor(sel.grade)}">Grade ${sel.grade}</span> ${esc(sel.type)}</h3>
               <p class="small" style="margin-top:8px"><b>Band:</b> ${fmt(sel.from)} – ${fmt(sel.to)} ·
                 <b>Distance:</b> ${pct(sel.dist)} · <b>4H touches:</b> ${sel.touches} ·
-                <b>Resting in band:</b> ${fmt(restingIn(sel), 3)} units${agg.fallback ? " (fallback book)" : " (aggregated)"}</p>
+                <b>Resting in band (spot book):</b> ${fmt(restingIn(sel), 3)} units${agg.fallback ? " (single-venue spot fallback)" : " (aggregated spot venues)"}${agg.crossed ? " · crossed tops" : agg.locked ? " · locked" : ""}</p>
               <p class="small muted" style="margin-top:6px"><b>Sources:</b> ${esc(sel.srcs.join(" · "))}</p>
               <p class="small muted"><b>Families:</b> ${esc(sel.families.join(", "))} · weight ${sel.weight.toFixed(1)}</p>
             </div>` : ""}
@@ -4198,7 +4335,7 @@
             prevDist: v.prevValue ? (price / v.prevValue - 1) * 100 : null };
         });
         const bullCount = rows.filter(r => r.dist > 0).length;
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(vwaps, tick, k) + `
         <div class="kpis">
           ${kpi("Price", fmt(price), pct(tick && tick.priceChangePercent) + " 24H")}
           ${kpi("Above VWAP anchors", bullCount + " / 6", bullCount >= 5 ? "broad bullish bias" : bullCount <= 1 ? "broad bearish bias" : "mixed by horizon")}
@@ -4263,7 +4400,7 @@
           const swing = lastSwing(k, S.mult);
           const levels = fibLevelsL(swing);
           const gp = levels.filter(l => l.ratio === 0.618 || l.ratio === 0.65).map(l => l.price);
-          return { tf, k, swing, levels, gpLo: Math.min.apply(null, gp), gpHi: Math.max.apply(null, gp),
+          return { tf, k, swing, levels, source: k.source, gpLo: Math.min.apply(null, gp), gpHi: Math.max.apply(null, gp),
             price: k.length ? k[k.length - 1].close : null };
         }, { concurrency: 7, onProgress: (d, t) => setProgress(out, "fib-prog", d, t, "Timeframes") });
         if (!alive()) return;
@@ -4282,7 +4419,7 @@
         const strongClusters = clusters.filter(c => new Set(c.members.map(m => m.tf)).size >= 3)
           .sort((a, b) => Math.abs(a.center / price - 1) - Math.abs(b.center / price - 1)).slice(0, 6);
         const inPocket = r => price >= r.gpLo && price <= r.gpHi;
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(tick, perTf) + `
         <div class="kpis">
           ${kpi("Price", fmt(price))}
           ${kpi("Swing (" + esc(S.tf) + ")", fmt(main.swing.low) + " → " + fmt(main.swing.high), main.swing.direction + " leg")}
@@ -4337,11 +4474,11 @@
     desc: "One coin, every tool: a 12-vote verdict from EMAs, RSI, VWAPs, OBV and taker flow, plus zones, the FFT Signals day idea and futures context — one consistent price everywhere.",
     related: ["confluence-dashboard", "signals", "confluence-zones", "rsi-checker"],
     stats: [["12", "Verdict votes"], ["5", "RSI timeframes"], ["5 min", "Full refresh"], ["1", "Consistent price"]],
-    guide: GUIDE("The Coin Report pulls the terminal's core reads together so you can sanity-check an idea in one place instead of opening six tabs. Twelve votes — EMA 50 on 1H/4H/1D, EMA 200 on 1D, RSI on 1H/4H/1D, daily/weekly/monthly VWAP, OBV on 4H and 24h taker-buy share — are shown as chips so the verdict is auditable, not magic.",
+    guide: GUIDE("The Coin Report pulls the terminal's core reads together so you can sanity-check an idea in one place instead of opening six tabs. Twelve votes — EMA 50 on 1H/4H/1D, EMA 200 on 1D, RSI on 1H/4H/1D, daily/weekly/monthly VWAP, OBV on 4H and UTC-day taker-buy share — are shown as chips so the verdict is auditable, not magic.",
       ["Start with the verdict, then read why: vote chips, nearest zones, funding.",
        "A bullish verdict into a grade-A resistance zone is a reason to wait, not chase.",
        "Use it as a checklist before entry, not as an entry trigger by itself."],
-      [["What feeds the verdict?", "The 12 votes above, all closed-candle reads except the live price and 24h taker flow."],
+      [["What feeds the verdict?", "The 12 votes above, all closed-candle reads except the live price and UTC-day taker flow (current UTC-day candle, not rolling 24h)."],
        ["Can I share a report?", "Yes — the copy-link button builds a deep link with the symbol in the URL."],
        ...stdFaq("Coin Report")]),
     async render(el, ctx) {
@@ -4361,13 +4498,14 @@
       };
       async function update() {
         setLoading(out, `Compiling report…`);
-        const [z, tick, meta, oi, vwaps, sig] = await Promise.all([
+        const [z, tick, meta, oiInfo, vwaps, sig] = await Promise.all([
           buildZones(S.symbol, S.market, "4h"), ticker(S.symbol, S.market),
-          futuresMeta(), openInterest(S.symbol),
+          futuresMeta(), openInterestInfo(S.symbol),
           anchoredVwapSet(S.symbol, S.market, ["D", "W", "M"]),
           buildSignal(S.symbol, S.market, "day")
         ]);
         if (!alive()) return;
+        const oi = oiInfo.value;
         const price = z.price;
         const tfData = {};
         await Promise.all(["15m", "1h", "4h", "1d", "1w"].map(async tf => {
@@ -4394,7 +4532,7 @@
           ["Weekly VWAP", above(vwaps.W && vwaps.W.value)],
           ["Monthly VWAP", above(vwaps.M && vwaps.M.value)],
           ["OBV 4H rising", tfData["4h"].obvUp],
-          ["24h taker buys >50%", takerShare === null ? null : takerShare > 50]
+          ["UTC-day taker buys >50%", takerShare === null ? null : takerShare > 50]
         ];
         const bulls = votes.filter(v => v[1] === true).length;
         const bears = votes.filter(v => v[1] === false).length;
@@ -4409,18 +4547,19 @@
         const chip = ([label, bull]) => bull === null
           ? `<span class="tag" style="color:var(--faint,#7c8594);border-color:var(--line2,#2a303c)" title="Input unavailable — not counted">— ${esc(label)} n/a</span>`
           : `<span class="tag" style="color:${bull ? GREEN : RED};border-color:${bull ? GREEN : RED}">${bull ? "▲" : "▼"} ${esc(label)}</span>`;
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(z, tick, meta, oiInfo, vwaps, sig) + `
         <div class="kpis">
           ${kpi("Verdict", verdict, bulls + " bulls vs " + bears + " bears" +
             (naVotes ? " · " + naVotes + " unavailable, not counted" : "") + " (12 votes)")}
           ${kpi("Price", fmt(price), pct(tick && tick.priceChangePercent) + " 24H · " + esc(S.market))}
           ${kpi("Nearest support", sup ? fmt(sup.price) : "—", sup ? "Grade " + sup.grade + " · " + pct(sup.dist) : "")}
           ${kpi("Nearest resistance", res ? fmt(res.price) : "—", res ? "Grade " + res.grade + " · " + pct(res.dist) : "")}
-          ${kpi("Funding", fund ? (+fund.lastFundingRate * 100).toFixed(4) + "%" : "—",
-            fund && fund.nextFundingTime ? "next " + tstr(+fund.nextFundingTime) : "")}
-          ${kpi("Open interest", oi === null ? "—" : usd(oi * price))}
+          ${kpi("Funding (perp)", fmtFunding(fund), fundingSub(fund))}
+          ${kpi("Open interest (perp)", oi === null ? "—" : usd(oi * price),
+            oiInfo.demo ? "simulated" : "")}
           ${kpi("24H volume", usd(tick && tick.quoteVolume))}
-          ${kpi("24H taker buys", takerShare === null ? "—" : takerShare.toFixed(1) + "%")}
+          ${kpi("Taker buys (UTC day so far)", takerShare === null ? "—" : takerShare.toFixed(1) + "%",
+            "current UTC-day candle, not rolling 24h")}
         </div>
         <p style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">${votes.map(chip).join("")}</p>
         <div class="scorebar"><i style="--score:${Math.max(bulls, 1)};width:${bulls + bears ? bulls / (bulls + bears) * 100 : 0}%"></i></div>
@@ -4496,13 +4635,14 @@
       wireSeg(bar, "cd-market", v => { S.market = v; update(); });
       async function update() {
         setLoading(out, `Scoring ${esc(S.symbol)}…`);
-        const [{ rows, score, available, price }, tick] = await Promise.all([
+        const [conf, tick] = await Promise.all([
           confluence(S.symbol, S.market), ticker(S.symbol, S.market)]);
+        const { rows, score, available, price } = conf;
         if (!alive()) return;
         const chip = (label, ok, value) => ok === null
           ? `<span class="tag" style="color:var(--faint,#7c8594);border-color:var(--line2,#2a303c)" title="Input unavailable — not counted">— ${label} n/a</span>`
           : `<span class="tag" style="color:${ok ? GREEN : RED};border-color:${ok ? GREEN : RED}">${ok ? "▲" : "▼"} ${label}${value ? " " + value : ""}</span>`;
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(conf, tick) + `
         <div class="kpis">
           ${kpi("Confluence score", score + " / " + available, verdictOf(score, available) +
             (available < 20 ? " · " + (20 - available) + " check(s) unavailable, not counted" : ""))}
@@ -4571,7 +4711,7 @@
           ${sig.reasons.length ? kpi("Divergence", esc(sig.reasons.join(" · "))) : ""}
         </div>`;
         if (!sig.trade) {
-          out.innerHTML = demoNote() + head + `
+          out.innerHTML = demoNote(sig) + head + `
           <div class="panel" style="text-align:center;padding:38px 22px">
             <h3>No trade right now</h3>
             <p class="muted" style="margin-top:8px">${esc(sig.noTrade)}</p>
@@ -4584,7 +4724,7 @@
           return;
         }
         const long = sig.direction === "Long";
-        out.innerHTML = demoNote() + head + `
+        out.innerHTML = demoNote(sig) + head + `
         <div class="kpis">
           ${kpi("Direction", `<span style="color:${long ? GREEN : RED}">${sig.direction}</span>`, esc(sig.entryType))}
           ${kpi("Entry", fmt(sig.entry), "Grade " + sig.entryZone.grade + " zone · " + esc(sig.entryZone.srcs.slice(0, 3).join(", ")))}
@@ -4657,7 +4797,7 @@
           const k = await K(S.symbol, tf, 520, S.market);
           const c = closes(k);
           const rsiArr = ind.rsi(c, 14);
-          return { tf, k, rsiLive: lastVal(rsiArr), rsiClosed: prevVal(rsiArr),
+          return { tf, k, source: k.source, rsiLive: lastVal(rsiArr), rsiClosed: prevVal(rsiArr),
             e21: lastVal(ind.ema(c, 21)), e50: lastVal(ind.ema(c, 50)),
             e100: lastVal(ind.ema(c, 100)), e200: lastVal(ind.ema(c, 200)),
             lastClose: c.length ? c[c.length - 1] : null };
@@ -4672,7 +4812,7 @@
         };
         const rsiCell = v => v === null ? "<td>—</td>"
           : `<td class="${v >= 70 ? "neg" : v <= 30 ? "pos" : ""}"><b>${v.toFixed(1)}</b></td>`;
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(tick, rows) + `
         <div class="kpis">
           ${kpi("Price", fmt(price), esc(S.symbol) + " · one price for every row")}
           ${kpi("Overbought TFs", rows.filter(r => r.rsiClosed >= 70).length + " / 14", "closed RSI ≥70")}
@@ -4743,12 +4883,13 @@
           const forming = (() => {
             const n = cb.wt1.length;
             if (n < 2 || !fin(cb.wt1[n - 1]) || !fin(cb.wt2[n - 1])) return null;
-            if (cb.wt1[n - 2] < cb.wt2[n - 2] && cb.wt1[n - 1] >= cb.wt2[n - 1] && cb.wt1[n - 1] <= -53) return "buy";
-            if (cb.wt1[n - 2] > cb.wt2[n - 2] && cb.wt1[n - 1] <= cb.wt2[n - 1] && cb.wt1[n - 1] >= 53) return "sell";
+            const pd = cb.wt1[n - 2] - cb.wt2[n - 2], dd = cb.wt1[n - 1] - cb.wt2[n - 1];
+            if (pd <= 1e-9 && dd > 1e-9 && cb.wt1[n - 1] <= -53) return "buy";
+            if (pd >= -1e-9 && dd < -1e-9 && cb.wt1[n - 1] >= 53) return "sell";
             return null;
           })();
           const div = divergence(k, cb.wt1);
-          return { tf, k, cb, wt1Live, wt1Closed, wt2Closed,
+          return { tf, k, cb, source: k.source, wt1Live, wt1Closed, wt2Closed,
             moneyFlow: lastVal(cb.moneyFlow), lastDot,
             dotAge: lastDot ? k.length - 1 - lastDot.i : null, forming, div,
             lastClose: k.length ? k[k.length - 1].close : null };
@@ -4757,7 +4898,7 @@
         const price = pickPrice(tick && tick.lastPrice, rows[5].lastClose);
         const chartRow = rows.find(r => r.tf === S.chartTf) || rows[5];
         const zone = v => v === null ? "—" : v > 53 ? "Overbought" : v < -53 ? "Oversold" : "Neutral";
-        out.innerHTML = demoNote() + `
+        out.innerHTML = demoNote(tick, rows) + `
         <div class="kpis">
           ${kpi("Price", fmt(price), esc(S.symbol))}
           ${kpi("WaveTrend (" + esc(S.chartTf) + ")", chartRow.wt1Closed === null ? "—" : chartRow.wt1Closed.toFixed(1),

@@ -260,7 +260,7 @@ ok("median [1,2,3,100] = 2.5", near(I.median([1, 2, 3, 100]), 2.5));
   // aggTradesRange strictly inside window
   const end = Date.now(), start = end - 3600000;
   const range = await A.aggTradesRange("BTCUSDT", start, end);
-  ok("aggTradesRange inside window", range.every(t => t.time >= start && t.time <= end) && range.complete === true);
+  ok("aggTradesRange inside window, demo never complete (B-H4)", range.every(t => t.time >= start && t.time <= end) && range.complete === false && range.source === "demo");
   // rollingChange exact on demo path
   const rc = await A.rollingChange("BTCUSDT", 1);
   ok("rollingChange demo exact", rc.exact && isFinite(rc.changePct) && rc.source === "demo");
@@ -283,6 +283,35 @@ ok("median [1,2,3,100] = 2.5", near(I.median([1, 2, 3, 100]), 2.5));
   const binned = X._internals.binLevels(
     [{ bids: [[100, 1], [99, 2]], asks: [[101, 1]] }], "bids", 1, true);
   ok("binLevels sums/sorts", binned[0][0] === 100 && binned[1][1] === 2);
+
+
+  /* ---------- v4.5.1 static honesty checks (UI copy/labels) ---------- */
+  const fs = require("fs");
+  const appSrc = fs.readFileSync(__dirname + "/../assets/app.js", "utf8");
+  const toolsSrc = fs.readFileSync(__dirname + "/../assets/tools.js", "utf8");
+  ok("B-H1 homepage no spot+perp merged claim",
+    !appSrc.includes("Spot and perpetual resting size merged") &&
+    appSrc.includes("aggregated spot depth"));
+  ok("B-H2 previews pass futures opts object",
+    !/klines\([^)]*,\s*"futures"\)/.test(appSrc) &&
+    appSrc.includes('{ market: "futures" }'));
+  ok("B-H3 hero fallback is futures, not spot-under-perp-label",
+    appSrc.includes('A.depth(sym, 50, "futures")') &&
+    appSrc.includes('A.ticker24(sym, "futures")'));
+  ok("A6 null funding formatter exists and is used",
+    toolsSrc.includes("const fmtFunding") &&
+    (toolsSrc.match(/fmtFunding\(/g) || []).length >= 2);
+  ok("B-M sector chip venue from actual source",
+    toolsSrc.includes('S.source === "binance"') &&
+    !toolsSrc.includes('"bybit-perps": "Bybit perps"'));
+  ok("B-M snapshot never LIVE",
+    toolsSrc.includes("S.tickerStale || S.showingCache"));
+  ok("B-H1 tools label aggregated spot ladder/DOM",
+    toolsSrc.includes("Aggregated spot depth ladder") &&
+    toolsSrc.includes("aggregated spot ladder"));
+  ok("Coin Report taker label is UTC-day, not 24H",
+    toolsSrc.includes("Taker buys (UTC day so far)") &&
+    !toolsSrc.includes('kpi("24H taker buys"'));
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

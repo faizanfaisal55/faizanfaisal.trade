@@ -893,7 +893,11 @@
         }
       }
       ctx.fillStyle = C.axis; ctx.font = FONT; ctx.textAlign = "left";
-      let caption = "Volume →  (green buy · purple sell · ● HVN/LVN)";
+      const splitKnown = profile.buySellKnown !== undefined ? !!profile.buySellKnown
+        : bins.some(b => (b.buyVolume || 0) + (b.sellVolume || 0) > 0);
+      let caption = splitKnown
+        ? "Volume →  (green buy · purple sell · ● HVN/LVN)"
+        : "Volume →  (buy/sell split unavailable on this venue · ● HVN/LVN)";
       while (caption.length > 12 && ctx.measureText(caption).width > w - 16) caption = caption.slice(0, -2);
       ctx.fillText(caption, plot.x + 2, h - 6);
       if (hover && hover.y >= plot.y && hover.y <= plot.y + plot.h) {
