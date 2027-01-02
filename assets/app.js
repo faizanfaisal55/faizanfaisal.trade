@@ -160,13 +160,13 @@
   if ($("foot-domain")) $("foot-domain").textContent = CFG.domain;
   if ($("year")) $("year").textContent = new Date().getFullYear();
   if ($("version-tag")) $("version-tag").textContent = "v" + (CFG.version || "4.0");
-  const footFill = (id, ids) => {
+  const footFill = (id, ids, direct) => {
     const el = $(id); if (!el) return;
     const byId = {}; TOOLS.forEach(t => { byId[t.id] = t; });
     el.innerHTML = ids.map(i => byId[i])
-      .filter(Boolean).map(t => `<a href="#/feature/${t.id}">${esc(t.name)}</a>`).join("");
+      .filter(Boolean).map(t => `<a href="#/${direct ? "tool" : "feature"}/${t.id}">${esc(t.name)}</a>`).join("");
   };
-  footFill("foot-free", ["sector-screener", "confluence-dashboard", "position-size"]);
+  footFill("foot-free", ["sector-screener", "confluence-dashboard", "position-size"], true);
   footFill("foot-flow", ["order-flow", "footprint", "volume-profile", "tpo",
     "confluence-zones", "anchored-vwap", "fibonacci"]);
   footFill("foot-screen", ["rsi-screener", "futures-screener", "trend-screener",
@@ -204,8 +204,10 @@
   const navCta = $("nav-cta"), navLogin = $("nav-login");
   const refreshNav = () => {
     const s = session();
-    navCta.textContent = (s || unlocked()) ? "Dashboard" : "Get started";
-    if (navLogin) navLogin.textContent = s ? "Log out" : (unlocked() ? "Unlocked ✓" : "Log in");
+    const onAuth = /^#\/(login|signup)/.test(location.hash || "");
+    navCta.textContent = (s || (unlocked() && !onAuth)) ? "Dashboard" : "Get started";
+    if (navLogin) navLogin.textContent = s ? "Log out"
+      : (unlocked() && !onAuth) ? "Unlocked ✓" : "Log in";
   };
   const passHash = (email, pass) => {
     let h1 = 2166136261, h2 = 424242;
@@ -251,9 +253,12 @@
     setTimeout(after || (() => { closeModal(); route(); }), 800);
     return true;
   }
-  $("uid-submit").onclick = () =>
+  const modalForm = $("modal-form");
+  if (modalForm) modalForm.addEventListener("submit", e => {
+    e.preventDefault();
     doAuth(authMode, $("email-input").value, $("uid-input").value,
       ($("password-input") || {}).value, $("modal-msg"));
+  });
   const wirePwToggle = (btnId, inputId) => {
     const btn = $(btnId), input = $(inputId);
     if (!btn || !input) return;
@@ -262,6 +267,7 @@
       input.type = show ? "text" : "password";
       btn.textContent = show ? "Hide" : "Show";
       btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      btn.setAttribute("aria-pressed", String(show));
     };
   };
   wirePwToggle("password-toggle", "password-input");
@@ -384,13 +390,17 @@
     let rx = -100, ry = -100, tx = -100, ty = -100;
     addEventListener("pointermove", e => {
       tx = e.clientX; ty = e.clientY;
+      ring.style.opacity = "1";
       ring.classList.toggle("big",
-        !!(e.target.closest && e.target.closest("a,button,summary,select,input,.card")));
+        !!(e.target.closest && e.target.closest("a,button,summary,select,.card:has(a.open)")));
     }, { passive: true });
+    document.documentElement.addEventListener("pointerleave", () => { ring.style.opacity = "0"; });
+    addEventListener("blur", () => { ring.style.opacity = "0"; });
     (function ringLoop() {
-      rx += (tx - rx) * 0.18; ry += (ty - ry) * 0.18;
-      const half = ring.classList.contains("big") ? 22 : 11;
-      ring.style.transform = `translate(${rx - half}px,${ry - half}px)`;
+      if (!document.hidden) {
+        rx += (tx - rx) * 0.18; ry += (ty - ry) * 0.18;
+        ring.style.transform = `translate(${rx}px,${ry}px) translate(-50%,-50%)`;
+      }
       requestAnimationFrame(ringLoop);
     })();
   }
@@ -401,6 +411,14 @@
     e.preventDefault();
     const el = document.getElementById(t.getAttribute("data-toc"));
     if (el) el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" });
+  });
+  document.addEventListener("click", async e => {
+    const b = e.target.closest && e.target.closest("[data-copy]");
+    if (!b) return;
+    const text = b.getAttribute("data-copy") || "";
+    try { await navigator.clipboard.writeText(text); b.textContent = "Copied ✓"; }
+    catch (err) { b.textContent = text; }
+    setTimeout(() => { b.textContent = "Copy code"; }, 1800);
   });
   /* guide deep-links: remember to scroll to the guide on the tool page */
   document.addEventListener("click", e => {
@@ -439,8 +457,16 @@
   };
   const icon = id => `<span class="icon" style="--ic:${ICON_COLORS[id] || "#ff7a1a"}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id] || ICONS["order-flow"]}</svg></span>`;
   const badge = t => `<span class="pill ${t.free ? "free" : "gated"}">${t.free ? "Free · no signup" : "Free account"}</span>`;
+  /* Partner CTA: only link out when a real referral URL is configured.
+     With the placeholder config, sending visitors to "#partner" (the
+     section they are already reading) is a dead loop — route them to
+     signup instead and keep the label honest. */
+  const partnerCta = (cls) => /^https?:/.test(CFG.partnerUrl || "")
+    ? `<a class="${cls || "btn"}" href="${esc(CFG.partnerUrl)}" target="_blank" rel="noopener">Open ${esc(CFG.partnerName)} account</a>`
+    : `<a class="${cls || "btn"}" href="#/signup">Create free account</a>`;
   const toolCard = (t, i, featured, toApp) => `<article class="card rv${featured ? " featured" : ""}" data-cat="${esc(TOOL_CATS[t.id] || "Tools")}" data-free="${t.free ? "1" : "0"}" style="--d:${Math.min(i || 0, 8)}">
-    <div class="card-top">${icon(t.id)}${badge(t)}<span class="card-arrow" aria-hidden="true">↗</span></div>
+    <div class="card-top">${icon(t.id)}${badge(t)}</div>
+    <span class="card-cat">${esc(TOOL_CATS[t.id] || "Tools")}</span>
     <h3>${esc(t.name)}</h3><p>${esc(t.desc || "")}</p>
     <div class="tags">${(t.tags || []).map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>
     <a class="open" href="${toApp ? "#/tool/" + t.id : "#/feature/" + t.id}">${toApp ? "Open" : "Explore"} ${esc(t.name)} <span class="arr">→</span></a></article>`;
@@ -466,7 +492,8 @@
         <a class="btn ghost" href="#/tool/sector-screener">Try a tool — no signup</a>
         <span class="hero-note">No install · no API keys · no card</span>
       </div>
-      <p class="hero-partner-line">Official partner <b>${esc(CFG.partnerName)}</b> · code <b>${esc(CFG.referralCode)}</b></p>
+      <p class="hero-partner-line">Official partner <b>${esc(CFG.partnerName)}</b> · code <b>${esc(CFG.referralCode)}</b>
+        <button type="button" class="copy-code" data-copy="${esc(CFG.referralCode)}">Copy code</button></p>
       <div class="stats">
         <div class="stat"><b data-count="${tools.length}">${tools.length}</b><span>Trading tools</span></div>
         <div class="stat"><b data-count="${venues()}">${venues()}</b><span>Exchanges</span></div>
@@ -538,7 +565,8 @@
 
     <section id="partner"><div class="wrap"><div class="panel partner partner-rings">
       <span class="pill gated">Official exchange partner</span>
-      <h2 class="partner-lockup">${esc(CFG.shortName)} <span class="x">×</span> ${esc(CFG.partnerName)}</h2>
+      <h2 class="partner-lockup"><span class="lockup-chip">${esc(CFG.shortName)}</span>
+        <span class="x">×</span> <span class="lockup-chip partner-chip">${esc(CFG.partnerName)}</span></h2>
       <p class="lead">Open your ${esc(CFG.partnerName)} account through our link with code <b>${esc(CFG.referralCode)}</b>,
         enter your ${esc(CFG.partnerName)} UID when you sign up here, and all 17 tools are yours — free, with no paid plan and no card.</p>
       <div class="steps three">
@@ -550,8 +578,8 @@
           <p>Enter the UID at signup and every tool opens — free, in under a minute.</p></div>
       </div>
       <p class="partner-cta">
-        <a class="btn" href="${esc(CFG.partnerUrl || "#partner")}" ${/^https?:/.test(CFG.partnerUrl || "") ? 'target="_blank" rel="noopener"' : ""}>Open ${esc(CFG.partnerName)} account</a>
-        <button class="btn ghost" id="partner-unlock">Unlock with UID</button>
+        ${/^https?:/.test(CFG.partnerUrl || "") ? partnerCta("btn") : ""}
+        <button class="btn${/^https?:/.test(CFG.partnerUrl || "") ? " ghost" : ""}" id="partner-unlock">Unlock with UID</button>
         <a class="btn ghost" href="#/tool/sector-screener">Or start with a free tool</a></p>
       <p class="small muted">${esc(CFG.shortName)} never asks for your exchange password, API keys or funds — only your UID.
         Enter code <b>${esc(CFG.referralCode)}</b> when you register so your account is attached to ${esc(CFG.shortName)}.</p>
@@ -635,7 +663,7 @@
         published formulas, automated tests over the indicator maths, live-versus-closed reads labeled where repainting
         would mislead, and every approximation disclosed inside its own tool guide instead of dressed up.</p></div>
       <div class="verify-grid">
-        <div class="card verify-card rv"><b class="count" data-count="320">320</b><b class="big">Automated tests</b>
+        <div class="card verify-card rv"><b class="count" data-count="330">330</b><b class="big">Automated tests</b>
           <p>Indicator, chart-geometry, sector and data-layer suites run against the shipped code — known-answer fixtures, not snapshots of our own output.</p></div>
         <div class="card verify-card rv" style="--d:1"><b class="count" data-count="14">14</b><b class="big">Timeframes</b>
           <p>1m to monthly, live and closed-candle reads distinguished wherever repainting would mislead.</p></div>
@@ -712,14 +740,17 @@
         <span class="comm-chip">Corrections published, not buried</span>
       </div></div>
       <div class="cols">
-        <div class="panel rv"><h3 style="font-size:20px;margin-bottom:8px">Faizan Faisal — builder</h3>
+        <div class="panel rv"><div class="builder-head"><span class="builder-avatar" aria-hidden="true">FF</span>
+          <div><h3 style="font-size:20px">Faizan Faisal</h3>
+          <p class="small muted">Builder · trader-developer</p></div></div>
           <p class="muted" style="line-height:1.75">I built the terminal I wanted open while trading:
           screeners to find the move, order flow to see who is behind it, levels to know where it
           should stop, and sizing so one loss stays one planned loss. If a number here is wrong,
           I want the report with the raw data — that is how it gets fixed.</p>
           <p style="margin-top:16px"><a class="btn small" href="#/signup">Join free — unlock all 17 tools</a>
           <a class="btn ghost small" href="#/about">About FFT</a>
-          <a class="btn ghost small" href="#/corrections">Corrections policy</a></p></div>
+          <a class="btn ghost small" href="#/corrections">Corrections policy</a>
+          <a class="btn ghost small" href="${esc(CFG.discordUrl || "#community")}"${/^https?:/.test(CFG.discordUrl || "") ? ' target="_blank" rel="noopener"' : ""}>Join the Discord${/^https?:/.test(CFG.discordUrl || "") ? " ↗" : " (link soon)"}</a></p></div>
         <div class="panel rv" style="--d:1"><h3 style="font-size:20px;margin-bottom:8px">Start where it is free</h3>
           <p class="muted" style="line-height:1.75">Three tools need no account at all. Run the
           Sector Screener, score a coin on the Confluence Dashboard, size the idea — then decide
@@ -855,10 +886,25 @@
     return { bids: mk(-1), asks: mk(1) };
   }
   function cleanSide(rows, desc) {
-    const out = (rows || []).map(r => [+r[0], +r[1]])
-      .filter(r => isFinite(r[0]) && isFinite(r[1]) && r[0] > 0 && r[1] > 0)
-      .sort((a, b) => desc ? b[0] - a[0] : a[0] - b[0]);
-    return out.slice(0, 50);
+    const merged = new Map();
+    (rows || []).forEach(r => {
+      const px = +r[0], q = +r[1];
+      if (isFinite(px) && isFinite(q) && px > 0 && q > 0)
+        merged.set(px, (merged.get(px) || 0) + q);
+    });
+    return [...merged.entries()]
+      .sort((a, b) => desc ? b[0] - a[0] : a[0] - b[0]).slice(0, 50);
+  }
+  /* Never display a crossed book: clamp both sides around the mid
+     (or last price when the raw tops cross). */
+  function cleanBook(bids, asks, last) {
+    let b = cleanSide(bids, true), a = cleanSide(asks, false);
+    if (!b.length || !a.length) return { bids: b, asks: a };
+    const mid = b[0][0] < a[0][0] ? (b[0][0] + a[0][0]) / 2
+      : (last > 0 ? last : (b[0][0] + a[0][0]) / 2);
+    b = b.filter(r => r[0] < mid);
+    a = a.filter(r => r[0] > mid);
+    return { bids: b, asks: a, mid };
   }
   async function heroDepthTick() {
     const cv = $("hero-depth");
@@ -869,8 +915,8 @@
       let feed = null;
       if (A.heroFeed) { try { feed = await A.heroFeed(sym); } catch (e) {} }
       if (feed && feed.bids && feed.bids.length >= 8 && feed.asks && feed.asks.length >= 8) {
-        hero.bids = cleanSide(feed.bids, true);
-        hero.asks = cleanSide(feed.asks, false);
+        const book = cleanBook(feed.bids, feed.asks, +feed.lastPrice);
+        hero.bids = book.bids; hero.asks = book.asks;
         hero.demo = !!feed.demo;
         hero.stale = !!feed.stale;
         hero.ageMs = +feed.ageMs || 0;
@@ -887,8 +933,9 @@
           A.depth ? A.depth(sym, 50).catch(() => null) : null,
           A.ticker24 ? A.ticker24(sym).catch(() => null) : null
         ]);
-        const bids = cleanSide(depth && depth.bids, true);
-        const asks = cleanSide(depth && depth.asks, false);
+        const book = cleanBook(depth && depth.bids, depth && depth.asks,
+          ticker && +ticker.lastPrice);
+        const bids = book.bids, asks = book.asks;
         const apiDemo = A.isDemo ? !!A.isDemo() : false;
         const last = ticker && +ticker.lastPrice > 0 ? +ticker.lastPrice : 0;
         if (bids.length >= 8 && asks.length >= 8 && !apiDemo) {
@@ -915,10 +962,18 @@
   }
   function updateHeroKpis() {
     const kpis = $("hero-kpis"); if (!kpis) return;
-    const bidQty = hero.bids.reduce((a, r) => a + r[1], 0);
-    const askQty = hero.asks.reduce((a, r) => a + r[1], 0);
+    /* Symmetric ±0.15% window + EMA smoothing: raw top-50 sums swing
+       wildly when one side's levels span a wider price range. */
+    const midPx = hero.bids.length && hero.asks.length
+      ? (hero.bids[0][0] + hero.asks[0][0]) / 2 : hero.last;
+    const inWin = r => !midPx || Math.abs(r[0] / midPx - 1) <= 0.0015;
+    const bidQty = hero.bids.filter(inWin).reduce((a, r) => a + r[1], 0);
+    const askQty = hero.asks.filter(inWin).reduce((a, r) => a + r[1], 0);
     const spread = hero.bids.length && hero.asks.length ? hero.asks[0][0] - hero.bids[0][0] : 0;
-    const bidPct = bidQty + askQty > 0 ? Math.round(bidQty / (bidQty + askQty) * 100) : 50;
+    const rawPct = bidQty + askQty > 0 ? bidQty / (bidQty + askQty) * 100 : 50;
+    hero.bidPctSmooth = hero.bidPctSmooth == null ? rawPct
+      : hero.bidPctSmooth * 0.65 + rawPct * 0.35;
+    const bidPct = Math.round(hero.bidPctSmooth);
     const vals = [
       hero.last ? fmtPx(hero.last) : "—",
       hero.change == null ? "—" : pct(hero.change),
@@ -943,7 +998,7 @@
             mid = bal.querySelector(".bb-mid");
       if (bids) { bids.style.width = bidPct + "%"; bids.textContent = "Bids " + bidPct + "%"; }
       if (asks) asks.textContent = "Asks " + (100 - bidPct) + "%";
-      if (mid) mid.textContent = "Top " + Math.max(hero.bids.length, hero.asks.length) + " levels";
+      if (mid) mid.textContent = "±0.15% window · smoothed";
     }
     const chipD = $("chip-depth"), chipOi = $("chip-oi");
     if (chipD) chipD.textContent = bidPct + "% bids";
@@ -986,7 +1041,11 @@
         } catch (e) {}
       }
     }
-    if (!rows || !rows.length) return;
+    if (!rows || !rows.length) {
+      el.innerHTML = `<span class="tk"><b>Ticker</b><span>unavailable · retrying</span></span>`;
+      delete el.dataset.key;
+      return;
+    }
     const key = rows.map(t => t.symbol).join(",");
     if (el.dataset.key !== key) {
       el.dataset.key = key;
@@ -995,7 +1054,7 @@
         LINK: "#2a5ada", AVAX: "#e84142", SUI: "#4da2ff" };
       const item = t => { const base = String(t.symbol).replace(/USDT$/, "");
         return `<span class="tk" data-sym="${esc(t.symbol)}">` +
-        `<span class="tk-ic" style="--ic:${TK_COLORS[base] || "#ffb17a"}" aria-hidden="true">${esc(base[0] || "?")}</span>` +
+        `<span class="tk-ic" style="--ic:${TK_COLORS[base] || "#ffb17a"}" aria-hidden="true">${esc(base.slice(0, 2) || "?")}</span>` +
         `<b>${esc(base)}</b><span class="tk-px">—</span><span class="tk-ch"></span></span>`; };
       const html = rows.map(item).join("");
       el.innerHTML = html + html; /* duplicated for the marquee loop; nodes persist */
@@ -1389,11 +1448,13 @@
     if (v && !v.endsWith("USDT")) v += "USDT";
     return /^[A-Z0-9]{2,16}USDT$/.test(v) ? v : null;
   };
-  function toolPage(tool) {
+  function toolPage(tool, routeOpts) {
+    routeOpts = routeOpts || {};
     const symbolOpts = (CFG.symbols || []).map(s =>
       `<option value="${esc(s)}"></option>`).join("");
+    const initialTf = SHELL_TFS.includes(routeOpts.tf) ? routeOpts.tf : "1h";
     const tfOpts = SHELL_TFS.map(s =>
-      `<option ${s === "1h" ? "selected" : ""}>${esc(s)}</option>`).join("");
+      `<option ${s === initialTf ? "selected" : ""}>${esc(s)}</option>`).join("");
     const locked = !tool.free && !unlocked();
     const guide = tool.guide || { intro: tool.desc || "", bullets: [], faqs: [] };
     const faqs = (guide.faqs || []).concat([
@@ -1416,7 +1477,7 @@
       </div>
       <p class="tool-lead">${esc(tool.headline || tool.desc || "")}</p>
       ${shellBar === "none" ? "" : `<div class="controls">
-        ${shellBar === "full" && !tool.noSymbol ? `<label for="ctl-symbol">Symbol</label><input type="text" id="ctl-symbol" list="ctl-symbol-list" value="${esc(CFG.defaultSymbol || "BTCUSDT")}" placeholder="Search symbol…" autocomplete="off" spellcheck="false" aria-label="Symbol (search any USDT perpetual)"><datalist id="ctl-symbol-list">${symbolOpts}</datalist>` : ""}
+        ${shellBar === "full" && !tool.noSymbol ? `<label for="ctl-symbol">Symbol</label><input type="text" id="ctl-symbol" list="ctl-symbol-list" value="${esc(normSymbol(routeOpts.symbol) || CFG.defaultSymbol || "BTCUSDT")}" placeholder="Search symbol…" autocomplete="off" spellcheck="false" aria-label="Symbol (search any USDT perpetual)"><datalist id="ctl-symbol-list">${symbolOpts}</datalist>` : ""}
         ${shellBar === "full" && !tool.noTf ? `<label for="ctl-tf">Timeframe</label><select id="ctl-tf">${tfOpts}</select>` : ""}
         <button class="btn small ghost" id="ctl-refresh">Refresh</button>
         <span class="small muted" id="ctl-updated"></span>
@@ -1467,7 +1528,7 @@
       </section>
       <div style="height:26px"></div></div>`;
     const body = $("tool-body");
-    let shellSymbol = normSymbol(CFG.defaultSymbol) || "BTCUSDT";
+    let shellSymbol = normSymbol(routeOpts.symbol) || normSymbol(CFG.defaultSymbol) || "BTCUSDT";
     /* Populate the symbol datalist from the live futures universe;
        the config list rendered above stays as the offline fallback. */
     if (!tool.noSymbol && A.symbols) {
@@ -1493,7 +1554,7 @@
       if (picked) shellSymbol = picked;
       if (symEl) symEl.value = shellSymbol; /* uppercase + USDT suffix, or revert invalid */
       const symbol = shellSymbol;
-      const tf = ($("ctl-tf") || {}).value || "1h";
+      const tf = ($("ctl-tf") || {}).value || initialTf;
       /* Refresh keeps the current content on screen (progress bar via
          aria-busy) instead of blanking to a spinner. */
       if (hasRendered) body.setAttribute("aria-busy", "true");
@@ -1684,9 +1745,9 @@
     if (id === "order-flow") {
       const feed = A.heroFeed ? await A.heroFeed(sym) : null;
       if (!feed || !feed.bids || feed.bids.length < 6) throw new Error("no depth");
+      const book = cleanBook(feed.bids, feed.asks, +feed.lastPrice);
       return { kind: "ladder", demo: !!feed.demo, last: +feed.lastPrice,
-        bids: cleanSide(feed.bids, true).slice(0, 7),
-        asks: cleanSide(feed.asks, false).slice(0, 7) };
+        bids: book.bids.slice(0, 7), asks: book.asks.slice(0, 7) };
     }
     if (id === "sector-screener") {
       const all = A.allTickers24 ? await A.allTickers24() : [];
@@ -1694,13 +1755,18 @@
       const rows = (window.FFT_SECTORS || []).map(sec => {
         const vals = (sec.coins || []).map(c => by[c.s + "USDT"]).filter(isFinite)
           .sort((a, b) => a - b);
+        const mid = Math.floor(vals.length / 2);
         return { name: sec.name, n: vals.length,
-          med: vals.length ? vals[Math.floor(vals.length / 2)] : null };
+          med: vals.length ? (vals.length % 2 ? vals[mid]
+            : (vals[mid - 1] + vals[mid]) / 2) : null };
       }).filter(r => r.med !== null && r.n >= 2)
         .sort((a, b) => b.med - a.med);
       if (rows.length < 4) throw new Error("no sectors");
-      return { kind: "sectors", demo: !!(A.isDemo && A.isDemo()),
-        rows: rows.slice(0, 4).concat(rows.slice(-4)) };
+      const picked = [], seen = new Set();
+      rows.slice(0, 4).concat(rows.slice(-4)).forEach(r => {
+        if (!seen.has(r.name)) { seen.add(r.name); picked.push(r); }
+      });
+      return { kind: "sectors", demo: !!(A.isDemo && A.isDemo()), rows: picked };
     }
     if (["rsi-screener", "futures-screener", "trend-screener"].includes(id)) {
       const strip = A.tickerStrip ? await A.tickerStrip(PREVIEW_MAJORS) : null;
@@ -1724,11 +1790,13 @@
         rows: conf.rows || [] };
     }
     if (id === "position-size") {
-      return { kind: "sizing", demo: false };
+      return { kind: "sizing", demo: false, example: true };
     }
     const tf = id === "footprint" || id === "volume-profile" || id === "tpo" ? "15m" : "1h";
-    const limit = id === "footprint" ? 48 : 160;
-    const candles = A.klines ? await A.klines(sym, tf, limit) : null;
+    /* Same feed shape as the tools: futures, 520 candles — the RSI
+       preview must agree with the RSI Checker, not a spot/160 read. */
+    const limit = id === "footprint" ? 48 : 520;
+    const candles = A.klines ? await A.klines(sym, tf, limit, "futures") : null;
     if (!candles || candles.length < 20) throw new Error("no candles");
     return { kind: "candles", demo: !!(A.isDemo && A.isDemo()), candles, tf };
   }
@@ -1768,17 +1836,31 @@
         ? d.rows.map(r => ({ name: r.name, v: r.med, extra: r.n + " coins" }))
         : d.rows.map(r => ({ name: r.sym, v: r.ch, extra: "$" + fmtPx(r.px) }));
       const max = Math.max(...rows.map(r => Math.abs(r.v)), 0.1);
-      const rh = (h - 24) / rows.length, midX = w * 0.52;
+      const rh = (h - 24) / rows.length;
+      /* v4.4: fixed columns — labels can never run under the bars.
+         Name (truncated) | diverging bar | value column at right. */
+      const nameW = Math.min(168, Math.max(92, w * 0.32));
+      const barLeft = nameW + 14, barRight = w - 128, midX = (barLeft + barRight) / 2;
+      const maxBar = Math.max(24, (barRight - barLeft) / 2);
+      const trunc = (t, maxW) => {
+        if (ctx.measureText(t).width <= maxW) return t;
+        let out = t;
+        while (out.length > 3 && ctx.measureText(out + "…").width > maxW) out = out.slice(0, -1);
+        return out + "…";
+      };
       ctx.strokeStyle = "rgba(255,255,255,.18)";
       ctx.beginPath(); ctx.moveTo(midX, 6); ctx.lineTo(midX, h - 18); ctx.stroke();
       rows.forEach((r, i) => {
-        const y = 8 + i * rh, bw = (w * 0.34) * Math.abs(r.v) / max;
+        const y = 8 + i * rh, bw = maxBar * Math.abs(r.v) / max;
         ctx.fillStyle = r.v >= 0 ? "rgba(34,197,94,.75)" : "rgba(244,63,94,.75)";
         ctx.fillRect(r.v >= 0 ? midX : midX - bw, y + 2, Math.max(2, bw), rh - 6);
-        label(r.name, w * 0.30, y + rh - 6, TXT, "right");
-        label(pct(r.v), r.v >= 0 ? midX + bw + 8 : midX - bw - 8, y + rh - 6,
-          r.v >= 0 ? "#86efac" : "#fda4af", r.v >= 0 ? "left" : "right");
-        label(r.extra, w - 4, y + rh - 6, GREY, "right");
+        label(trunc(r.name, nameW - 4), nameW, y + rh - 6, TXT, "right");
+        label(pct(r.v), w - 62, y + rh - 6,
+          r.v >= 0 ? "#86efac" : "#fda4af", "right");
+        if (d.kind === "majors")
+          label(trunc(r.extra, 54), w - 4, y + rh - 6, GREY, "right");
+        else
+          label(trunc(r.extra, 54), w - 4, y + rh - 6, GREY, "right");
       });
       label(d.kind === "sectors" ? "Sector median 24H change" : "Majors · 24H change", 4, h - 2, GREY);
       return;
@@ -1907,8 +1989,8 @@
       lo2 = Math.min(...series, ...closes); hi2 = Math.max(...series, ...closes);
       caption = "Price vs anchored VWAP (session-to-date)";
     } else if (IND.rsi) {
-      series = IND.rsi(closes, 14).filter(v => v !== null && isFinite(v));
-      caption = "RSI 14 · 1H live candles";
+      series = IND.rsi(closes.slice(0, -1), 14).filter(v => v !== null && isFinite(v));
+      caption = "RSI 14 · 1H closed candles · futures (matches RSI Checker C)";
     }
     if (!series || series.length < 5) { label("Preview unavailable", 6, 30, GREY); return; }
     const plot = { x: 44, y: 14, w: w - 60, h: h - 44 };
@@ -1948,10 +2030,11 @@
         drawPreview(cv, id, d);
         if (status) {
           const clock = new Date().toLocaleTimeString("en-GB");
-          status.textContent = d.demo
-            ? "Simulated · live feed unreachable"
+          status.textContent = d.example
+            ? "Worked example · not live data"
+            : d.demo ? "Simulated · live feed unreachable"
             : "Live · updated " + clock;
-          status.className = "preview-status " + (d.demo ? "sim" : "live");
+          status.className = "preview-status " + (d.demo || d.example ? "sim" : "live");
         }
       } catch (e) {
         if (status && !cv.hidden) status.textContent = "Reconnecting…";
@@ -1979,12 +2062,12 @@
     pageShell("Learn", "Guides", "Fourteen plain-English guides on order flow, profiles, " +
       "screening and sizing — each tied to the tool that draws it, each stating where the method breaks.",
       `<div class="filter-tabs" id="guide-filters" role="tablist" aria-label="Filter guides">
-        ${["All", "Guide", "Research"].map((c, i) =>
-          `<button role="tab" data-filter="${c}" class="${i === 0 ? "active" : ""}" aria-selected="${i === 0}">${c}<span class="cnt">${c === "All" ? guides.length : guides.filter(g => g.tag === c).length}</span></button>`).join("")}
+        ${["All", "Order flow", "Profiles", "Screeners", "Risk", "Research"].map((c, i) =>
+          `<button role="tab" data-filter="${c}" class="${i === 0 ? "active" : ""}" aria-selected="${i === 0}">${c}<span class="cnt">${c === "All" ? guides.length : guides.filter(g => g.topic === c || g.tag === c).length}</span></button>`).join("")}
       </div>
       <div class="grid guides-grid" id="guides-grid" style="padding-bottom:20px">${guides.map((g, i) =>
-        `<article class="card rv" data-tag="${esc(g.tag)}" style="--d:${i % 3}">
-          <div class="card-top"><span class="pill">${esc(g.tag)}</span>
+        `<article class="card rv" data-tag="${esc(g.topic || g.tag)}" data-kind="${esc(g.tag)}" style="--d:${i % 3}">
+          <div class="card-top"><span class="pill">${esc(g.topic || g.tag)}</span>
             <span class="small muted">${g.mins} min read</span></div>
           <h3>${esc(g.title)}</h3><p>${esc(g.short)}</p>
           <a class="open" href="#/guide/${g.slug}">Read the guide <span class="arr">→</span></a></article>`).join("")}
@@ -1998,30 +2081,43 @@
       });
       const f = btn.getAttribute("data-filter");
       document.querySelectorAll("#guides-grid .card").forEach(card => {
-        card.hidden = !(f === "All" || card.dataset.tag === f);
+        card.hidden = !(f === "All" || card.dataset.tag === f || card.dataset.kind === f);
         if (!card.hidden) card.classList.add("in");
       });
     });
   }
   function guidePage(g) {
     const tool = toolById(g.tool);
-    const related = P().GUIDES.filter(x => x.slug !== g.slug).slice(0, 3);
+    const related = P().GUIDES.filter(x => x.slug !== g.slug)
+      .sort((a, b) => ((b.tool === g.tool) - (a.tool === g.tool)) ||
+        ((b.topic === g.topic) - (a.topic === g.topic))).slice(0, 3);
     view.innerHTML = `<div class="wrap"><div class="article-wrap">
       <div style="padding-top:40px"><a href="#/guides" class="crumb">← All guides</a></div>
       <div class="page-head article-head" style="padding-top:22px">
         <span class="pill">${esc(g.tag)}</span><h1>${esc(g.title)}</h1></div>
-      <div class="byline"><span>By Faizan Faisal</span><span>·</span>
-        <span>Updated January 2027</span><span>·</span>
+      <div class="byline"><span>By <a href="#/about">${esc(g.author || "Faizan Faisal")}</a></span><span>·</span>
+        <span>Updated <time datetime="${esc(g.updated || "2027-01-02")}">2 January 2027</time></span><span>·</span>
         <span>${g.mins} min read</span><span>·</span><span>Educational, not financial advice</span></div>
       <div class="article">
         <div class="callout"><b>Short answer</b><p>${esc(g.short)}</p></div>
         <nav class="toc" aria-label="On this page"><b>On this page</b><ol>
           ${g.sections.map((sec, i) =>
             `<li><a href="#/guide/${g.slug}" data-toc="guide-sec-${i}">${esc(sec[0])}</a></li>`).join("")}
+          <li><a href="#/guide/${g.slug}" data-toc="guide-check">Worked check</a></li>
           <li><a href="#/guide/${g.slug}" data-toc="guide-faq">Frequently asked questions</a></li>
         </ol></nav>
         ${g.sections.map((sec, i) => `<h2 id="guide-sec-${i}">${esc(sec[0])}</h2>` +
-          sec[1].map(p => `<p>${esc(p)}</p>`).join("")).join("")}
+          sec[1].map(p => p.startsWith("- ")
+            ? `<ul><li>${esc(p.slice(2))}</li></ul>` : `<p>${esc(p)}</p>`).join("")).join("")}
+        <h2 id="guide-check">Worked check</h2>
+        <div class="tablewrap"><table class="compare-table">
+          <thead><tr><th>Step</th><th>What to record</th><th>Decision it informs</th></tr></thead>
+          <tbody>
+            <tr><td><b>1. Locate</b></td><td>The level or extreme the read depends on</td><td>Whether there is a trade location at all</td></tr>
+            <tr><td><b>2. Confirm</b></td><td>${tool ? esc(tool.name) : "Tool"} read on a closed candle, not only live</td><td>Whether the signal survived confirmation</td></tr>
+            <tr><td><b>3. Invalidate</b></td><td>The price or read that proves the idea wrong</td><td>Stop placement before entry</td></tr>
+            <tr><td><b>4. Size</b></td><td>Risk % and stop distance</td><td>Position value from the sizing formula</td></tr>
+          </tbody></table></div>
         ${tool ? `<div class="callout"><b>Try it live</b>
           <p>${esc(tool.name)} draws this read from public market data${tool.free ? " — free, no signup" : ""}.</p>
           <p style="margin-top:14px"><a class="btn small" href="#/tool/${tool.id}">Open ${esc(tool.name)}</a></p></div>` : ""}
@@ -2031,6 +2127,11 @@
         <p class="small muted" style="margin-top:22px">Risk note: educational analytics only.
           Crypto and leveraged trading carry a high risk of loss, including your entire capital.</p>
       </div>
+      <div class="author-box"><span class="builder-avatar" aria-hidden="true">FF</span>
+        <div><b>Faizan Faisal</b>
+        <p>Builder of ${esc(CFG.name)}. Guides state the method, where it breaks, and which
+        live tool draws the read — corrections are published, not buried.</p>
+        <p class="small"><a href="#/about">About</a> · <a href="#/corrections">Corrections policy</a></p></div></div>
       <section style="padding:40px 0 0"><span class="pill">Keep reading</span>
         <h2 style="font-size:clamp(24px,3vw,34px)">Related guides</h2>
         <div class="grid guides-grid">${related.map((r, i) =>
@@ -2040,6 +2141,16 @@
         </div></section>
       <div style="height:40px"></div></div></div>`;
     initReveal(view);
+    if (typeof IntersectionObserver !== "undefined") {
+      const tocLinks = [...view.querySelectorAll("[data-toc]")];
+      if (tocLinks[0]) tocLinks[0].classList.add("active");
+      const io = new IntersectionObserver(es => {
+        es.forEach(en => { if (en.isIntersecting) tocLinks.forEach(a =>
+          a.classList.toggle("active", a.dataset.toc === en.target.id)); });
+      }, { rootMargin: "-18% 0px -72% 0px" });
+      view.querySelectorAll(".article h2[id]").forEach(h => io.observe(h));
+      onCleanup(() => io.disconnect());
+    }
     window.scrollTo(0, 0);
   }
   function simplePage(key) {
@@ -2078,9 +2189,9 @@
   function authPage(mode) {
     const signup = mode === "signup";
     const form = `
-      <div class="auth-card">
+      <div class="auth-card"><form id="auth-form" novalidate>
         <span class="pill gated">${signup ? "Free account" : "Welcome back"}</span>
-        <h1>${signup ? "Unlock all 17 tools" : "Log in"}</h1>
+        <h2 class="auth-title">${signup ? "Unlock all 17 tools" : "Log in"}</h2>
         <p class="muted" style="line-height:1.7">${signup
           ? `Open your ${esc(CFG.partnerName)} account with referral code <b>${esc(CFG.referralCode)}</b>, then enter your UID here. We never ask for your password, API keys or funds — only the UID.`
           : "Log in with the email and password you signed up with on this device."}</p>
@@ -2091,27 +2202,33 @@
           <input type="password" id="auth-password" placeholder="At least 6 characters"
             autocomplete="${signup ? "new-password" : "current-password"}">
           <button type="button" class="pw-toggle" id="auth-password-toggle"
-            aria-label="Show password">Show</button>
+            aria-label="Show password" aria-pressed="false">Show</button>
         </div>
-        ${signup ? `<label for="auth-uid">${esc(CFG.partnerName)} UID</label>
-        <input type="text" id="auth-uid" placeholder="e.g. 123456789" autocomplete="off">` : ""}
-        <button class="btn" id="auth-submit">${signup ? "Create account & unlock" : "Log in & unlock"}</button>
+        ${signup ? `<p class="small muted" style="margin-top:6px">Password rule: at least 6 characters. It never leaves this device.</p>
+        <label for="auth-uid">${esc(CFG.partnerName)} UID</label>
+        <input type="text" id="auth-uid" placeholder="e.g. 123456789" autocomplete="off">
+        <label class="terms-row"><input type="checkbox" id="auth-terms">
+          <span>I agree to the <a href="#/disclaimer">risk disclaimer</a> and
+          <a href="#/privacy">privacy notes</a>, and understand this is educational
+          analytics, not financial advice.</span></label>` : ""}
+        <button class="btn" id="auth-submit" type="submit">${signup ? "Create account & unlock" : "Log in & unlock"}</button>
+        </form>
         ${signup ? "" : `<div class="auth-row">
           <a href="#/login" id="auth-forgot">Forgot password?</a>
           <span class="small muted">Reset uses your UID, on this device</span></div>
-        <div id="auth-reset" hidden>
+        <form id="auth-reset" hidden>
           <label for="reset-uid">${esc(CFG.partnerName)} UID on the account</label>
           <input type="text" id="reset-uid" placeholder="e.g. 123456789" autocomplete="off">
           <label for="reset-password">New password</label>
           <div class="pw-wrap">
             <input type="password" id="reset-password" placeholder="At least 6 characters" autocomplete="new-password">
-            <button type="button" class="pw-toggle" id="reset-password-toggle" aria-label="Show password">Show</button>
+            <button type="button" class="pw-toggle" id="reset-password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
           </div>
-          <button class="btn ghost" id="reset-submit" style="width:100%;margin-top:16px">Set new password</button>
+          <button class="btn ghost" id="reset-submit" type="submit" style="width:100%;margin-top:16px">Set new password</button>
           <p class="small muted" style="margin-top:10px;line-height:1.65">Your account lives on this
             device, so there is no reset email — confirm the UID you signed up with and choose a
             new password here.</p>
-        </div>`}
+        </form>`}
         <p class="small" id="auth-msg" role="status" style="margin-top:14px;color:var(--amber)"></p>
         <p class="small muted" style="margin-top:10px;line-height:1.65">Your account and session are
           stored on this device. We never ask for your exchange password, API keys or funds.</p>
@@ -2135,7 +2252,7 @@
               <div class="card step"><div class="num">3</div><h3>Unlock here</h3>
                 <p>Enter the UID and every tool opens, free.</p></div>
             </div>
-            <p style="margin-top:22px"><a class="btn" href="${esc(CFG.partnerUrl || "#partner")}" ${/^https?:/.test(CFG.partnerUrl || "") ? 'target="_blank" rel="noopener"' : ""}>Open ${esc(CFG.partnerName)} account</a></p>
+            ${/^https?:/.test(CFG.partnerUrl || "") ? `<p style="margin-top:22px">${partnerCta("btn")}</p>` : ""}
             <ul class="auth-checks">
               <li>All 17 tools, no paid plan, no trial clock</li>
               <li>Public market data only — nothing places orders</li>
@@ -2151,9 +2268,16 @@
             <span class="pill" style="margin-left:10px">${esc(CFG.name)}</span></p>
           ${form}
         </div></div>`;
-    $("auth-submit").onclick = () => doAuth(mode, $("auth-email").value,
-      ($("auth-uid") || {}).value, $("auth-password").value, $("auth-msg"),
-      () => { location.hash = "#/dashboard"; });
+    $("auth-form").addEventListener("submit", e => {
+      e.preventDefault();
+      if (signup && !$("auth-terms").checked) {
+        $("auth-msg").textContent = "Please accept the risk disclaimer and privacy notes to continue.";
+        return;
+      }
+      doAuth(mode, $("auth-email").value,
+        ($("auth-uid") || {}).value, $("auth-password").value, $("auth-msg"),
+        () => { location.hash = "#/dashboard"; });
+    });
     wirePwToggle("auth-password-toggle", "auth-password");
     wirePwToggle("reset-password-toggle", "reset-password");
     const forgotLink = $("auth-forgot"), resetBox = $("auth-reset");
@@ -2165,7 +2289,8 @@
       sessionStorage.removeItem("fft_forgot"); } catch (e) {}
     if (wantForgot && !signup) openReset();
     const resetSubmit = $("reset-submit");
-    if (resetSubmit) resetSubmit.onclick = () => {
+    if (resetSubmit) resetBox.addEventListener("submit", e => {
+      e.preventDefault();
       const msg = $("auth-msg");
       const email = String($("auth-email").value || "").trim().toLowerCase();
       const uid = String($("reset-uid").value || "").trim();
@@ -2181,7 +2306,7 @@
       if (resetBox) resetBox.hidden = true;
       $("auth-password").value = "";
       $("auth-password").focus();
-    };
+    });
     window.scrollTo(0, 0);
   }
   function dashboardPage() {
@@ -2252,9 +2377,17 @@
   }
 
   /* ---------- router ---------- */
-  const setTitle = t => {
+  const setTitle = (t, desc) => {
     document.title = t ? t + " — " + CFG.name
       : CFG.name + " — Crypto Order Flow Terminal";
+    const description = desc ||
+      "Browser-based crypto trading terminal: order flow, footprint charts, volume profile, TPO, screeners and confluence tools. 17 tools, 3 free without signup, the rest free with a partner-exchange account.";
+    const meta = document.querySelector('meta[name="description"]');
+    if (meta) meta.setAttribute("content", description);
+    const ogT = document.querySelector('meta[property="og:title"]');
+    if (ogT) ogT.setAttribute("content", document.title);
+    const ogD = document.querySelector('meta[property="og:description"]');
+    if (ogD) ogD.setAttribute("content", description);
   };
   function notFound(what) {
     setTitle("Page not found");
@@ -2276,33 +2409,37 @@
     if (window.__fftHeatTimer) { clearInterval(window.__fftHeatTimer); window.__fftHeatTimer = null; }
     if (window.__fftLiqClose) { try { window.__fftLiqClose(); } catch (e) {} window.__fftLiqClose = null; }
     closeMobileNav(); closePalette();
-    const hash = location.hash || "#/";
+    const rawHash = location.hash || "#/";
+    const qAt = rawHash.indexOf("?");
+    const hash = (qAt >= 0 ? rawHash.slice(0, qAt) : rawHash).replace(/\/$/, "") || "#";
+    const routeQuery = new URLSearchParams(qAt >= 0 ? rawHash.slice(qAt + 1) : "");
     let m;
     if ((m = hash.match(/^#\/feature\/([\w-]+)$/))) {
       const tool = TOOLS.find(t => t.id === m[1]);
-      if (tool) { setTitle(tool.name); return featurePage(tool); }
+      if (tool) { setTitle(tool.name, tool.desc); return featurePage(tool); }
       return notFound("No tool matches \"" + m[1] + "\".");
     }
     if ((m = hash.match(/^#\/tool\/([\w-]+)$/))) {
       const tool = TOOLS.find(t => t.id === m[1]);
       if (tool) {
-        setTitle(tool.name);
+        setTitle(tool.name, tool.desc);
         /* Gated + locked: feature page is the lock screen. */
         if (!tool.free && !unlocked()) return featurePage(tool);
-        return toolPage(tool);
+        return toolPage(tool, { symbol: routeQuery.get("symbol"),
+          tf: routeQuery.get("tf") });
       }
       return notFound("No tool matches \"" + m[1] + "\".");
     }
     if (hash === "#/guides") { setTitle("Guides"); return guidesIndex(); }
     if ((m = hash.match(/^#\/guide\/([\w-]+)$/))) {
       const g = P().GUIDES.find(x => x.slug === m[1]);
-      if (g) { setTitle(g.title); return guidePage(g); }
+      if (g) { setTitle(g.title, g.short); return guidePage(g); }
       return notFound("No guide matches \"" + m[1] + "\".");
     }
     if (hash === "#/compare") { setTitle("Compare"); return compareIndex(); }
     if ((m = hash.match(/^#\/compare\/([\w-]+)$/))) {
       const c = P().COMPARES.find(x => x.slug === m[1]);
-      if (c) { setTitle(c.title); return comparePage(c); }
+      if (c) { setTitle(c.title, c.short); return comparePage(c); }
       return notFound("No comparison matches \"" + m[1] + "\".");
     }
     if (["#/about", "#/contact", "#/disclaimer", "#/privacy", "#/corrections"].includes(hash)) {

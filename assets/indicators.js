@@ -778,6 +778,21 @@
   /* ---------- scoring / sizing ---------- */
 
   function confluenceScore(checks) { return checks.filter(Boolean).length; }
+  /* One row of the 20-vote confluence dashboard. Direction contract:
+     price ABOVE EMA200/VWAP is bullish, price BELOW is bearish;
+     OBV above its EMA bullish; RSI >= 50 bullish. Null/non-finite
+     inputs never vote bullish. Price is the LIVE price (the level
+     comparison must match the price on screen); EMA/OBV/RSI are
+     closed-candle reads supplied by the caller. */
+  function confluenceChecks(x) {
+    const fin = v => v !== null && v !== undefined && isFinite(v);
+    return [
+      fin(x.price) && fin(x.ema200) && x.price > x.ema200,
+      fin(x.obv) && fin(x.obvEma) && x.obv > x.obvEma,
+      fin(x.rsi) && x.rsi >= 50,
+      fin(x.price) && fin(x.vwap) && x.price > x.vwap
+    ];
+  }
 
   function positionSize(portfolio, riskPct, stopPct) {
     if (!(portfolio > 0) || !(riskPct > 0) || !(stopPct > 0)) return { riskUsd: 0, positionUsd: 0 };
@@ -816,7 +831,7 @@
     cipherB, waveTrend,
     cvdFromTrades, cvdFromKlines, barStats,
     median, mean, capWeightedMean, pctChange, rollingChangeFromKlines,
-    confluenceScore, positionSize, positionSizeFromPrices, lastValue,
+    confluenceScore, confluenceChecks, positionSize, positionSizeFromPrices, lastValue,
     FIB_RATIOS
   };
 });

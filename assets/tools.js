@@ -362,17 +362,24 @@
         .sort((a, b) => a.time - b.time);
     });
   }
-  async function tickers(market) {
+  async function tickers(market, force) {
     market = market || "spot";
-    return cached("tickers|" + market, 30000, async () => {
+    const load = async () => {
       let rows;
-      if (NEW_API) rows = await A.allTickers24(market);
+      if (NEW_API) rows = await A.allTickers24(market, force ? { noCache: true } : undefined);
       else rows = await A.allTickers24(market === "futures");
-      return (rows || []).map(t => ({ symbol: t.symbol, lastPrice: +t.lastPrice,
+      const out = (rows || []).map(t => ({ symbol: t.symbol, lastPrice: +t.lastPrice,
         priceChangePercent: +t.priceChangePercent, quoteVolume: +t.quoteVolume || 0,
         highPrice: +t.highPrice, lowPrice: +t.lowPrice }))
         .filter(t => t.symbol && isFinite(t.lastPrice));
-    });
+      /* Preserve freshness metadata: callers must not label a stale
+         last-good ticker set as live (v4.4 sector freshness fix). */
+      out.source = rows && rows.source; out.stale = !!(rows && rows.stale);
+      out.ageMs = rows && rows.ageMs; out.fetchedAt = Date.now();
+      return out;
+    };
+    if (force) { const v = await load(); cache.set("tickers|" + market, { t: Date.now(), v }); return v; }
+    return cached("tickers|" + market, 30000, load);
   }
   async function ticker(symbol, market) {
     try {
@@ -727,26 +734,35 @@
     ]);
     const rows = [];
     let score = 0;
+    /* v4.4 accuracy fix: price-vs-EMA/VWAP votes use the LIVE price.
+       Using each timeframe's last closed close meant the 1W row could
+       vote bullish (old weekly close above yearly VWAP) while the
+       live price on screen sat below that VWAP. EMA/OBV/RSI remain
+       closed-candle reads. */
+    let livePrice = tick && isFinite(+tick.lastPrice) && +tick.lastPrice > 0
+      ? +tick.lastPrice : null;
     for (const [tf, anchor] of CONF_TFS) {
       const k = await K(symbol, tf, 520, market);
       const closed = k.slice(0, -1); /* closed-candle reads: no repaint */
-      const c = closes(closed), price = c[c.length - 1];
+      const c = closes(closed), closedPrice = c[c.length - 1];
+      if (livePrice === null) livePrice = k[k.length - 1].close;
       const ema200 = lastVal(ind.ema(c, 200));
       const obvArr = ind.obv(closed), obvEma = lastVal(ind.ema(obvArr, 21));
       const rsi = lastVal(ind.rsi(c, 14));
       const vwap = vwaps[anchor] ? vwaps[anchor].value : null;
-      const checks = [
-        ema200 !== null && price > ema200,
-        obvEma !== null && obvArr[obvArr.length - 1] > obvEma,
-        rsi !== null && rsi >= 50,
-        vwap !== null && price > vwap
-      ];
+      const checks = ind.confluenceChecks
+        ? ind.confluenceChecks({ price: livePrice, ema200,
+            obv: obvArr[obvArr.length - 1], obvEma, rsi, vwap })
+        : [ema200 !== null && livePrice > ema200,
+           obvEma !== null && obvArr[obvArr.length - 1] > obvEma,
+           rsi !== null && rsi >= 50,
+           vwap !== null && livePrice > vwap];
       const sub = ind.confluenceScore(checks);
       score += sub;
-      rows.push({ tf, anchor, price, ema200, rsi, vwap, checks, sub,
+      rows.push({ tf, anchor, price: livePrice, closedPrice, ema200, rsi, vwap, checks, sub,
         livePrice: k[k.length - 1].close });
     }
-    const price = pickPrice(tick && tick.lastPrice, rows[0].livePrice);
+    const price = pickPrice(tick && tick.lastPrice, livePrice);
     return { rows, score, price, vwaps };
   }
   const verdictOf = score => score >= 15 ? "Strong bullish agreement"
@@ -2167,7 +2183,7 @@
     if (!snap || !isFinite(snap.t) || !snap.members ||
         typeof snap.members !== "object" || !Object.keys(snap.members).length)
       return null;
-    if (Date.now() - snap.t > 12 * 36e5) return null; /* too stale to show */
+    if (Date.now() - snap.t > 30 * 6e4) return null; /* v4.4: >30m snapshot is too stale to paint as current */
     SEC_MEM[market] = snap;
     return snap;
   }
@@ -2201,7 +2217,7 @@
         filter: SEC_PREFS.filter || "all",
         sort: { key: SEC_PREFS.sort.key || "h1", dir: SEC_PREFS.sort.dir || -1 },
         expanded: SEC_PREFS.expanded || null,
-        lastUpdate: null, scanning: false, scanId: 0, nextRefreshAt: 0,
+        lastUpdate: null, priceUpdate: null, cacheAgeMs: 0, tickerStale: false, scanning: false, scanId: 0, nextRefreshAt: 0,
         showingCache: false, demoShown: false, capsState: "loading",
         progressDone: 0, progressTotal: 0, source: null };
       const savePrefs = () => { SEC_PREFS.market = S.market;
@@ -2264,17 +2280,27 @@
       function updateChips() {
         const set = (id, text, style) => { const n = bar.querySelector(id);
           if (n) { n.textContent = text; if (style) n.style.cssText = chip + ";" + style; } };
+        const cacheAge = S.showingCache && S.lastUpdate ? Date.now() - S.lastUpdate : 0;
+        const staleShown = S.tickerStale || cacheAge > 90000;
+        const ageText = ms => ms < 60000 ? Math.max(1, Math.round(ms / 1000)) + "s old"
+          : Math.round(ms / 60000) + "m old";
         set("#sec-chip-live",
-          (S.demoShown ? "● SIMULATED" : "● LIVE") + " · " + venueLabel() +
-            (S.showingCache ? " · cached" : S.scanning ? " · updating" : ""),
-          "color:" + (S.demoShown ? "var(--amber,#f5b544)" : "var(--green,#16c784)") +
-            ";border-color:" + (S.demoShown ? "rgba(245,181,68,.5)" : "rgba(22,199,132,.45)"));
+          (S.demoShown ? "● SIMULATED" : staleShown ? "● CACHED" : "● LIVE") + " · " + venueLabel() +
+            (S.showingCache ? " · snapshot " + ageText(cacheAge) + " · updating"
+              : S.tickerStale ? " · last good prices · reconnecting"
+              : S.scanning ? " · updating" : ""),
+          "color:" + (S.demoShown || staleShown ? "var(--amber,#f5b544)" : "var(--green,#16c784)") +
+            ";border-color:" + (S.demoShown || staleShown ? "rgba(245,181,68,.5)" : "rgba(22,199,132,.45)"));
         set("#sec-chip-coins", S.demoShown
           ? liveCount.toLocaleString() + " simulated · " + totalMapped.toLocaleString() + " mapped"
           : liveCount
             ? liveCount.toLocaleString() + " / " + totalMapped.toLocaleString() + " coins live"
             : totalMapped ? totalMapped.toLocaleString() + " coins mapped" : "— coins");
-        set("#sec-chip-updated", S.lastUpdate ? "Updated " + timeSec(S.lastUpdate) : "Updated —");
+        set("#sec-chip-updated", S.showingCache && S.lastUpdate
+          ? "Snapshot " + timeSec(S.lastUpdate) + " · " + ageText(cacheAge)
+          : S.priceUpdate ? "Prices " + timeSec(S.priceUpdate) +
+              (S.scanning ? " · scan running" : S.lastUpdate ? " · scan " + timeSec(S.lastUpdate) : "")
+          : S.lastUpdate ? "Updated " + timeSec(S.lastUpdate) : "Updated —");
         const meta = bar.querySelector("#sec-meta");
         if (meta) meta.textContent = S.scanning
           ? (S.progressTotal
@@ -2315,6 +2341,7 @@
           };
           const h1 = agg("h1"), h4 = agg("h4"), h24 = agg("h24");
           return { name, members: members.length,
+            volume: members.reduce((a, m) => a + (isFinite(m.volume) ? m.volume : 0), 0),
             breadth: members.length
               ? members.filter(m => m.h24 > 0).length / members.length * 100 : null,
             h1m: h1.med, h1c: h1.cw, h4m: h4.med, h4c: h4.cw,
@@ -2339,9 +2366,9 @@
           r.rotation = r.rankH24 - r.rankH1;
         });
         const leading = byH24.slice(0, 3);
-        const rotatingIn = populated.filter(r => r.rotation >= 3)
+        const rotatingIn = populated.filter(r => r.rotation >= 3 && r.h1 > 0)
           .sort((a, b) => b.rotation - a.rotation).slice(0, 4);
-        const rotatingOut = populated.filter(r => r.rotation <= -3)
+        const rotatingOut = populated.filter(r => r.rotation <= -3 && r.h1 < 0)
           .sort((a, b) => a.rotation - b.rotation).slice(0, 4);
 
         const demoBox = out.querySelector("#sec-demo");
@@ -2394,6 +2421,7 @@
           { key: "name", label: "Sector" }, { key: "h1", label: "Flow 1H" },
           { key: "h1", label: "1H" }, { key: "h4", label: "4H" },
           { key: "h24", label: "24H" }, { key: "breadth", label: "Breadth" },
+          { key: "volume", label: "Volume 24H" },
           { key: "members", label: "Coins" }, { key: "top", label: "Top coin 24H" }];
         const headHtml = `<th style="${th}">#</th>` + cols.map(c =>
           `<th data-sort="${esc(c.key)}" title="Sort" style="${th};cursor:pointer;text-align:${c.key === "name" ? "left" : "right"}">${c.label}${S.sort.key === c.key ? (S.sort.dir > 0 ? " ↑" : " ↓") : ""}</th>`).join("");
@@ -2420,23 +2448,24 @@
         ${sorted.length ? sorted.map((r, i) => `
           <tr data-sector="${esc(r.name)}" style="cursor:pointer" title="Click for member coins">
             <td style="${td}" class="muted">${i + 1}</td>
-            <td style="${td};text-align:left"><b>${esc(r.name)}</b>
+            <td style="${td};text-align:left"><span class="sec-ic" aria-hidden="true">${esc(r.name.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase())}</span><b>${esc(r.name)}</b>
               <span class="muted" style="font-size:11px">#${r.rankH1 || "—"} 1H${Math.abs(r.rotation) >= 3
                 ? ` · <span class="${r.rotation > 0 ? "pos" : "neg"}">${r.rotation > 0 ? "▲" : "▼"}${Math.abs(r.rotation)}</span>` : ""}</span></td>
-            <td style="${td}"><div class="meter" style="min-width:52px;width:64px;height:6px">
-              <i style="width:${Math.min(100, Math.abs(r.h1 || 0) / maxAbs * 100)}%;
+            <td style="${td}"><div class="meter" style="min-width:64px;width:84px;height:8px;background:rgba(255,255,255,.08)">
+              <i style="width:${Math.max(4, Math.min(100, Math.abs(r.h1 || 0) / maxAbs * 100))}%;
                 background:${(r.h1 || 0) >= 0 ? GREEN : RED}"></i></div></td>
             <td style="${td}" class="${cls(r.h1)}"><b>${pct(r.h1)}</b></td>
             <td style="${td}" class="${cls(r.h4)}">${pct(r.h4)}</td>
             <td style="${td}" class="${cls(r.h24)}">${pct(r.h24)}</td>
             <td style="${td}" class="${r.breadth === null ? "" : r.breadth >= 50 ? "pos" : "neg"}"
               title="Share of member coins green on 24H">${r.breadth === null ? "—" : r.breadth.toFixed(0) + "%"}</td>
+            <td style="${td}">${r.volume ? usd(r.volume) : "—"}</td>
             <td style="${td}">${r.members}</td>
-            <td style="${td}">${r.top ? esc(r.top.base) +
+            <td style="${td}">${r.top ? `<span class="sec-ic coin-ic" aria-hidden="true">${esc(r.top.base.slice(0, 2))}</span>` + esc(r.top.base) +
               ` <span class="${cls(r.top.h24)}">${pct(r.top.h24)}</span>` : "—"}</td></tr>
-          ${S.expanded === r.name ? `<tr><td colspan="9" style="white-space:normal;padding:8px">
+          ${S.expanded === r.name ? `<tr><td colspan="10" style="white-space:normal;padding:8px">
             ${memberRows(r.name)}</td></tr>` : ""}`).join("")
-          : `<tr><td colspan="9" style="${td};text-align:left" class="muted">No sectors match this filter right now.</td></tr>`}
+          : `<tr><td colspan="10" style="${td};text-align:left" class="muted">No sectors match this filter right now.</td></tr>`}
         </tbody></table></div>`;
         wireSort(out, S.sort, () => { savePrefs(); renderData(); });
         out.querySelectorAll("[data-sector]").forEach(tr => tr.onclick = () => {
@@ -2471,7 +2500,7 @@
         if (!S.lastUpdate || !memberData.size) return;
         const members = {};
         memberData.forEach((ms, name) => { members[name] = ms; });
-        secSaveCache({ v: 1, t: S.lastUpdate, market: S.market,
+        secSaveCache({ v: 1, t: S.tickerStale && S.priceUpdate ? S.priceUpdate : S.lastUpdate, market: S.market,
           demo: S.demoShown, capsLive: !!caps, totalMapped, liveCount,
           majors, members });
       }
@@ -2486,6 +2515,9 @@
         caps = null;
         S.capsState = snap.capsLive ? "live" : "loading";
         S.lastUpdate = snap.t;
+        S.priceUpdate = snap.t;
+        S.cacheAgeMs = Date.now() - snap.t;
+        S.tickerStale = false;
         S.showingCache = true;
         S.demoShown = !!snap.demo;
         S.source = snap.demo ? "demo" : null;
@@ -2520,10 +2552,13 @@
           if (!S.scanning) saveSnapshot();
         }).catch(() => { if (current()) { S.capsState = "unavailable"; updateChips(); } });
         let tick = [];
-        try { tick = await tickers(mkt); } catch (e) { tick = []; }
+        try { tick = await tickers(mkt, !!opts.force); } catch (e) { tick = []; }
         if (!current()) { resolveFirstPaint(); return; }
         S.demoShown = isDemo();
         S.showingCache = false;
+        S.tickerStale = !!(tick && tick.stale);
+        S.priceUpdate = S.tickerStale && tick.ageMs
+          ? Date.now() - tick.ageMs : Date.now();
         try {
           const src = A.sources && A.sources().allTickers24;
           S.source = src ? src.source : (S.demoShown ? "demo" : null);
@@ -2537,6 +2572,7 @@
           sec.coins.map(c => ({ base: c.s, sym: c.s + "USDT", w: c.w }))
             .filter(m => tmap.has(m.sym))
             .map(m => ({ ...m, price: tmap.get(m.sym).lastPrice,
+              volume: +tmap.get(m.sym).quoteVolume || 0,
               h24: tmap.get(m.sym).priceChangePercent,
               h1: null, h4: null, mcap: mcapOf(caps, m.sym) }))]));
         liveCount = Array.from(memberData.values())
@@ -2575,6 +2611,7 @@
         S.scanning = false;
         S.demoShown = isDemo();
         S.lastUpdate = Date.now();
+        if (!S.tickerStale) S.priceUpdate = S.lastUpdate;
         S.nextRefreshAt = S.lastUpdate + 60000;
         renderData();
         updateChips();
@@ -2973,7 +3010,7 @@
             groups.get(r.sector).push([r, ri]);
           });
           body = Array.from(groups.entries()).map(([name, items]) =>
-            `<tr><td colspan="9" style="text-align:left;background:rgba(34,211,238,.07)"><b>${esc(name)}</b>
+            `<tr><td colspan="10" style="text-align:left;background:rgba(34,211,238,.07)"><b>${esc(name)}</b>
               <span class="muted small">${items.filter(([r]) => r.trend).length}/${items.length} above EMA</span></td></tr>` +
             items.map(([r, ri]) => rowHtml(r, ri)).join("")).join("");
         } else body = shown.map(rowHtml).join("");
@@ -3388,13 +3425,17 @@
         const k1d = await K(S.symbol, "1d", 3, S.market);
         const takerShare = k1d.length && isFinite(k1d[k1d.length - 1].takerBuy) && k1d[k1d.length - 1].volume
           ? k1d[k1d.length - 1].takerBuy / k1d[k1d.length - 1].volume * 100 : null;
+        const above = level => level !== null && level !== undefined &&
+          isFinite(level) && price > level;
         const votes = [
-          ["EMA50 1H", price > tfData["1h"].e50], ["EMA50 4H", price > tfData["4h"].e50],
-          ["EMA50 1D", price > tfData["1d"].e50], ["EMA200 1D", price > tfData["1d"].e200],
-          ["RSI 1H ≥50", tfData["1h"].rsi >= 50], ["RSI 4H ≥50", tfData["4h"].rsi >= 50],
-          ["RSI 1D ≥50", tfData["1d"].rsi >= 50],
-          ["Daily VWAP", price > (vwaps.D && vwaps.D.value)], ["Weekly VWAP", price > (vwaps.W && vwaps.W.value)],
-          ["Monthly VWAP", price > (vwaps.M && vwaps.M.value)],
+          ["EMA50 1H", above(tfData["1h"].e50)], ["EMA50 4H", above(tfData["4h"].e50)],
+          ["EMA50 1D", above(tfData["1d"].e50)], ["EMA200 1D", above(tfData["1d"].e200)],
+          ["RSI 1H ≥50", tfData["1h"].rsi !== null && tfData["1h"].rsi >= 50],
+          ["RSI 4H ≥50", tfData["4h"].rsi !== null && tfData["4h"].rsi >= 50],
+          ["RSI 1D ≥50", tfData["1d"].rsi !== null && tfData["1d"].rsi >= 50],
+          ["Daily VWAP", above(vwaps.D && vwaps.D.value)],
+          ["Weekly VWAP", above(vwaps.W && vwaps.W.value)],
+          ["Monthly VWAP", above(vwaps.M && vwaps.M.value)],
           ["OBV 4H rising", tfData["4h"].obvUp],
           ["24h taker buys >50%", takerShare !== null && takerShare > 50]
         ];
@@ -3472,10 +3513,10 @@
   const confluenceDashboardTool = {
     id: "confluence-dashboard", name: "Confluence Dashboard", free: true,
     tags: ["5 timeframes", "20 signals", "Score"],
-    desc: "Trend, OBV, RSI and anchored VWAP across five timeframes — 20 closed-candle checks rolled into one bullish/bearish score out of 20.",
+    desc: "Trend, OBV, RSI and anchored VWAP across five timeframes — 20 checks (live price vs levels, closed-candle indicators) rolled into one bullish/bearish score out of 20.",
     related: ["coin-report", "sector-screener", "signals", "trend-screener"],
     stats: [["20", "Signals"], ["5", "Timeframes"], ["1", "Score /20"], ["0", "Signup needed"]],
-    guide: GUIDE("One indicator agreeing means little. This dashboard runs four independent checks — price vs EMA 200, OBV vs its EMA, RSI 14 versus 50, and price vs the matched anchored VWAP (daily↔15m, weekly↔1H, monthly↔4H, quarterly↔1D, yearly↔1W) — on five timeframes, then counts how many point the same way. All reads are closed-candle, so the score does not repaint intra-candle.",
+    guide: GUIDE("One indicator agreeing means little. This dashboard runs four independent checks — price vs EMA 200, OBV vs its EMA, RSI 14 versus 50, and price vs the matched anchored VWAP (daily↔15m, weekly↔1H, monthly↔4H, quarterly↔1D, yearly↔1W) — on five timeframes, then counts how many point the same way. Price-versus-EMA/VWAP votes use the live price on screen; EMA, OBV and RSI are closed-candle reads, so indicator values do not repaint intra-candle.",
       ["Near 20/20 or 0/20: almost everything agrees — trend with participation.",
        "Near 10/20: timeframes disagree, often a range — patience usually beats forcing a trade.",
        "Short timeframes turning while long ones hold is often a pullback, not a reversal."],
@@ -3504,7 +3545,7 @@
               ? fmt(tick.highPrice) + " / " + fmt(tick.lowPrice) : "—",
             tick && isFinite(tick.priceChangePercent)
               ? pct(tick.priceChangePercent) + " · 24h change" : "24h range")}
-          ${kpi("Signals checked", "20", "4 checks × 5 timeframes · closed candles")}
+          ${kpi("Signals checked", "20", "4 checks × 5 timeframes · live price vs levels")}
         </div>
         <div class="scorebar"><i style="--score:${Math.max(score, 1)};width:${score * 5}%"></i></div>
         <div style="display:flex;justify-content:space-between" class="small muted">
@@ -3517,7 +3558,7 @@
             <td>${chip(r.rsi === null ? "—" : r.rsi.toFixed(1), r.checks[2])}</td>
             <td>${chip((r.anchor === "D" ? "Daily" : r.anchor === "W" ? "Weekly" : r.anchor === "M" ? "Monthly" : r.anchor === "Q" ? "Quarterly" : "Yearly") + " " + fmt(r.vwap), r.checks[3])}</td>
             <td><b>${r.sub} / 4</b> <span class="meter" style="display:inline-block;vertical-align:middle;width:64px;min-width:64px"><i style="width:${r.sub * 25}%;background:${r.sub >= 3 ? GREEN : r.sub <= 1 ? RED : AMBER}"></i></span></td></tr>`))}
-        ${note("Closed-candle reads (the forming candle is excluded) so the score cannot repaint. EMAs are TradingView-seeded.")}
+        ${note("Price-vs-EMA/VWAP votes use the live price; EMA/OBV/RSI are closed-candle reads (forming candle excluded). EMAs are TradingView-seeded.")}
         `;
       }
       await update();

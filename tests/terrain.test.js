@@ -31,10 +31,13 @@ ok("depth-edge taper", T.heightAt(10, 0.5, 0) < T.heightAt(10, 10, 0) + 0.6);
 ok("peak raises terrain", T.heightAt(15, 9, 0) > T.heightAt(15, 2, 0));
 ok("peaks breathe", Math.abs(T.heightAt(15, 9, 0) -
   T.heightAt(15, 9, Math.PI / 1.3)) > 0.05);
+ok("v4.4 back peaks fill upper corners",
+  T.PEAKS.length === 6 && T.heightAt(7, 3, 0) > T.heightAt(7, 14, 0) &&
+  T.heightAt(58, 2, 0) > T.heightAt(58, 14, 0));
 
 /* color ramp endpoints + monotonic warmth */
 const c0 = T.colorRamp(0), c1 = T.colorRamp(1.55), cm = T.colorRamp(0.62);
-ok("ramp low = deep navy", near(c0[0], 0x0E / 255, 0.01) && near(c0[2], 0x30 / 255, 0.01));
+ok("ramp low = deep navy-violet", near(c0[0], 0x14 / 255, 0.01) && near(c0[2], 0x38 / 255, 0.01));
 ok("ramp tallest = pale grey-pink", c1[0] > 0.85 && c1[2] > 0.75);
 ok("ramp mid is teal-ish", cm[1] > 0.5 && cm[2] > 0.5);
 ok("ramp cream before orange", T.colorRamp(0.93)[0] > 0.9 &&
@@ -66,6 +69,11 @@ ok("guides have sections+faq+tool", P.GUIDES.every(g =>
   g.sections.length >= 4 && g.faq.length >= 2 && g.tool && g.short.length > 60));
 ok("3 compare pages with rows", P.COMPARES.length === 3 &&
   P.COMPARES.every(c => c.rows.length >= 5 && c.note.length > 60));
+ok("guides have topic/author/updated metadata",
+  P.GUIDES.every(g => g.topic && g.author && /^\d{4}-\d{2}-\d{2}$/.test(g.updated)));
+ok("guide topics cover filters",
+  ["Order flow", "Profiles", "Screeners", "Risk"]
+    .every(t => P.GUIDES.some(g => g.topic === t)));
 ok("legal/about pages present",
   ["about", "contact", "disclaimer", "privacy", "corrections"]
     .every(k => P.PAGES[k] && P.PAGES[k].sections.length >= 3));

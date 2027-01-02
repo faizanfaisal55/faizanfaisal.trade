@@ -352,9 +352,9 @@
       /* Trim levels that cross the median mid (cross-venue dislocation
          noise) so the aggregated ladder never shows a crossed book. */
       var bids = binWidth ? binLevels(binVenues, "bids", binWidth, true, levels)
-        .filter(function (l) { return l[0] <= mid; }) : [];
+        .filter(function (l) { return l[0] < mid; }) : [];
       var asks = binWidth ? binLevels(binVenues, "asks", binWidth, false, levels)
-        .filter(function (l) { return l[0] >= mid; }) : [];
+        .filter(function (l) { return l[0] > mid; }) : [];
       if (mid && opts.rangePct > 0) {
         bids = bids.filter(function (l) { return l[0] >= mid * (1 - opts.rangePct); });
         asks = asks.filter(function (l) { return l[0] <= mid * (1 + opts.rangePct); });
@@ -368,8 +368,8 @@
       /* Trimmed to the median mid: a lagging venue's top can cross
          another venue's top, and a negative aggregated spread would
          be a dislocation artifact, not a tradable quote. */
-      var bidsAtOrBelowMid = rawBids.filter(function (p) { return !mid || p <= mid; });
-      var asksAtOrAboveMid = rawAsks.filter(function (p) { return !mid || p >= mid; });
+      var bidsAtOrBelowMid = rawBids.filter(function (p) { return !mid || p < mid; });
+      var asksAtOrAboveMid = rawAsks.filter(function (p) { return !mid || p > mid; });
       var bestBid = bidsAtOrBelowMid.length ? Math.max.apply(null, bidsAtOrBelowMid)
         : (bids.length ? bids[0][0] : null);
       var bestAsk = asksAtOrAboveMid.length ? Math.min.apply(null, asksAtOrAboveMid)

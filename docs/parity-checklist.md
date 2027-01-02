@@ -1,5 +1,55 @@
 # Parity Checklist — Faizan Faisal Trades v4 vs alifaisal.trade
 
+## v4.4 status — 2027-01-02 (polish pass after fresh comparison)
+
+- [x] Hero terrain behind full headline: back-left/back-right peaks,
+  taller columns, lower camera eye/target, lighter fog/shade (WebGL +
+  Canvas2D fallback + mobile); short-viewport rhythm tightened so
+  CTAs + stats sit inside 1920x743 with margin
+- [x] Sector Screener freshness: snapshot paint capped at 30m (was
+  12h), cached/stale state labeled with age (never "LIVE"), price vs
+  scan timestamps separated, stale ticker metadata preserved through
+  the tool data layer, manual refresh bypasses ticker caches
+- [x] Feature preview sector/majors bars: fixed label/bar/value
+  columns with truncation (no label-under-bar overlap), true median,
+  top/bottom sector de-duplication
+- [x] Partner/community: typographic lockup chips, copy-code buttons,
+  no dead-loop partner CTA while referral URL is a config placeholder
+  (external CTA appears automatically once a real https URL is set),
+  builder monogram avatar, Discord button config-gated (hidden until
+  a real URL is supplied; no invented counts)
+- [x] Auth: real forms (Enter submits) on page, reset and modal;
+  modal widened to split benefits/steps + form on desktop; password
+  toggle padding + aria-pressed
+- [x] Guides: topic filters that actually filter, per-guide
+  author/updated metadata + <time>, sticky TOC with scrollspy on
+  desktop, worked-check table, related by tool/topic, author box
+- [x] Motion/cards/footer/routes: marquee/ticker loop seam fixed,
+  hover-pause, reduced-motion marquee/disc off, 2-letter ticker
+  monograms + labeled ticker fallback, hover-lift only on link cards,
+  focus-within ring, whole-row screener links, cursor centered/
+  smaller/hides on leave, footer legal links rebalanced + free-tool
+  links direct to tools, per-route meta/OG description, trailing
+  slash + query-string hash routes (Coin Report ?symbol= deep link
+  works), tool-card category labels, single arrow
+- [x] Fresh-comparison accuracy: confluence price-vs-EMA/VWAP votes
+  use live price (stale weekly close no longer votes bullish below
+  yearly VWAP), all 20 votes audited + regression tests, Coin Report
+  null-level guards, RSI preview on same futures/520/closed feed as
+  RSI Checker, hero/aggregated books clamped uncrossed, depth %
+  symmetric window + smoothed, sector volume column/icons/flow bars/
+  rotating sign filter, auth terms + password rule + single H1,
+  Discord placeholder from config, footer domain link, sizing
+  preview labeled worked example
+- [x] Version 4.4 everywhere (config, footer, ?v=4.4 assets, README);
+  330 tests passing
+
+Still open: real partner UID verification + backend/admin, real
+referral URL/code + Discord URL + support mailbox (config inputs
+needed), domain registration/connect, geo relay, 35+ drawing tools
+(have 5), heatmap/depth archive, exact reference font files,
+history routing (deferred until custom domain).
+
 ## v4.3 status — 2027-01-02 (side-by-side fixes, built locally, not yet pushed)
 
 Built from docs/v42-vs-reference.md (ranked live side-by-side findings).

@@ -6,8 +6,18 @@
    how to use the matching tool, and where the method breaks. */
 (function (root) {
   "use strict";
+  const TOPICS = {
+    "order-flow-delta-absorption": "Order flow", "footprint-chart": "Order flow",
+    "volume-profile-vs-market-profile": "Profiles", "auction-theory": "Profiles",
+    "eighty-percent-rule": "Profiles", "funding-and-open-interest": "Screeners",
+    "sector-rotation": "Screeners", "position-size": "Risk",
+    "stacked-imbalances": "Order flow", "cvd-divergence": "Order flow",
+    "liquidity-heatmap": "Order flow", "fixed-range-volume-profile": "Profiles",
+    "open-interest-vs-volume": "Screeners", "choose-your-trader": "Risk"
+  };
   const G = (slug, title, tag, mins, tool, short, sections, faq) =>
-    ({ slug, title, tag, mins, tool, short, sections, faq });
+    ({ slug, title, tag, topic: TOPICS[slug] || "Guide", mins, tool, short,
+       sections, faq, author: "Faizan Faisal", updated: "2027-01-02" });
 
   const GUIDES = [
     G("order-flow-delta-absorption", "Order flow, delta and absorption", "Guide", 7, "order-flow",
@@ -114,7 +124,7 @@
        ["Caveats", ["OI units differ by venue (coins vs contracts vs USD); this site normalizes to USD and labels the source. Hedged basis trades inflate OI without directional risk."]]],
       [["Is OI a leading indicator?", "It is a positioning gauge. It tells you how violent the exit can be, not the direction."],
        ["Funding plus OI?", "High OI with extreme funding is the crowded-trade signature. Either alone is weaker."]]),
-    G("choose-your-trader", "Screen, flow, level, size: a workflow", "Guide", 6, "confluence-dashboard",
+    G("choose-your-trader", "How to choose a trader: screen, flow, level, size", "Guide", 6, "confluence-dashboard",
       "Most blown accounts come from asking questions in the wrong order: entry first, context later. The terminal is built around four questions asked in sequence.",
       [["1. Screen", ["Sector, RSI, futures and trend screeners cut hundreds of pairs to the few actually moving, with rotation and crowding visible."]],
        ["2. Read the flow", ["Order flow and footprint show whether real size is behind the move or whether it is thin-air drift."]],

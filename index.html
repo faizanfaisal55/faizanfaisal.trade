@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,62..125,400..900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/styles.css?v=4.3">
+<link rel="stylesheet" href="assets/styles.css?v=4.4">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"What is Faizan Faisal Trades?","acceptedAnswer":{"@type":"Answer","text":"A browser-based crypto trading terminal with 17 tools: order flow, footprint charts, volume profile, TPO, anchored VWAPs, Fibonacci levels, confluence zones, screeners, a coin report, a confluence dashboard, structured trade ideas and a position size calculator. Nothing to install."}},
@@ -56,7 +56,11 @@
     <div class="foot-brand">
       <a class="logo" href="#/"><span class="logo-mark" id="foot-mark">FFT</span><span id="foot-brand">Faizan Faisal Trades</span></a>
       <p>Order flow, market structure and key levels in one browser terminal. Nothing to install, no API keys, no custody of funds.</p>
-      <p class="foot-domain" id="foot-domain">faizanfaisal.trade</p>
+      <p class="foot-domain"><a id="foot-domain" href="#/">faizanfaisal.trade</a></p>
+      <nav class="foot-links foot-legal" aria-label="Legal">
+        <a href="#/disclaimer">Risk disclaimer</a><a href="#/privacy">Privacy</a>
+        <a href="#/corrections">Corrections</a><a href="#/contact">Contact</a>
+      </nav>
     </div>
     <div><h4>Free · no signup</h4><nav class="foot-links" id="foot-free" aria-label="Free tools"></nav></div>
     <div><h4>Order flow &amp; levels</h4><nav class="foot-links" id="foot-flow" aria-label="Order flow and levels"></nav></div>
@@ -68,15 +72,11 @@
       <a href="#partner">Exchange partner</a>
       <a href="#faq">FAQ</a>
       <a href="#verification">How numbers are checked</a>
-      <a href="#/disclaimer">Risk disclaimer</a>
-      <a href="#/privacy">Privacy</a>
-      <a href="#/corrections">Corrections</a>
-      <a href="#/contact">Contact</a>
     </nav>
     </div>
   </div>
   <p class="foot-disclaimer"><b>Risk disclaimer:</b> This site provides educational market analytics only. It is not financial advice, not a signal service and not a recommendation to buy or sell any asset. Crypto and leveraged trading carry a high risk of loss, including loss of your entire capital. Data comes from public exchange APIs and may be delayed or inaccurate; where a live feed is unreachable from your browser, tools show clearly-labeled simulated data. Always do your own research.</p>
-  <p class="foot-base">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span> · All tools read public market data only.<span class="version-tag" id="version-tag">v4.3</span></p>
+  <p class="foot-base">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span> · All tools read public market data only.<span class="version-tag" id="version-tag">v4.4</span></p>
 </div></footer>
 
 <button class="back-top" id="back-top" aria-label="Back to top">↑</button>
@@ -85,8 +85,17 @@
   <div class="palette-list" id="palette-list"></div>
 </div></div>
 
-<div class="modal-back" id="unlock-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal">
+<div class="modal-back" id="unlock-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal modal-split">
   <button class="modal-x" id="modal-close-x" aria-label="Close">×</button>
+  <div class="modal-side" aria-hidden="true">
+    <span class="logo-mark">fft.</span>
+    <h3>Read the market the way size reads it</h3>
+    <ol><li>Join the partner exchange with our code</li>
+    <li>Copy your UID from your profile</li>
+    <li>Unlock all 17 tools here, free</li></ol>
+    <p>No install · no API keys · no card</p>
+  </div>
+  <div class="modal-main"><form id="modal-form" novalidate>
   <span class="pill gated">Free account</span>
   <h3 id="modal-title">Unlock all 17 tools — free</h3>
   <p id="modal-text">Create your account with our partner exchange using the referral code, then sign up here with your email and exchange UID. We never ask for your exchange password, API keys or funds — only the UID.</p>
@@ -99,29 +108,30 @@
   <label for="password-input">Password</label>
   <div class="pw-wrap">
     <input type="password" id="password-input" placeholder="At least 6 characters" autocomplete="current-password">
-    <button type="button" class="pw-toggle" id="password-toggle" aria-label="Show password">Show</button>
+    <button type="button" class="pw-toggle" id="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
   </div>
   <div id="uid-wrap">
     <label for="uid-input" id="uid-label">Partner exchange UID</label>
     <input type="text" id="uid-input" placeholder="e.g. 123456789" autocomplete="off">
   </div>
-  <button class="btn" id="uid-submit">Create account &amp; unlock</button>
+  <button class="btn" id="uid-submit" type="submit">Create account &amp; unlock</button></form>
   <p class="small" id="modal-forgot" style="display:none;margin-top:12px">
     <a href="#/login">Forgot password?</a></p>
-  <button class="btn ghost" id="modal-close">Close</button>
+  <button class="btn ghost" id="modal-close" type="button">Close</button>
   <p class="small" id="modal-msg" role="status"></p>
   <p class="small muted">Your account and session are stored on this device. We never ask for your exchange password, API keys or funds — only your UID.</p>
+  </div>
 </div></div>
 
-<script src="assets/config.js?v=4.3"></script>
-<script src="assets/indicators.js?v=4.3"></script>
-<script src="assets/api.js?v=4.3"></script>
-<script src="assets/sectors-data.js?v=4.3"></script>
-<script src="assets/exchanges.js?v=4.3"></script>
-<script src="assets/charts.js?v=4.3"></script>
-<script src="assets/tools.js?v=4.3"></script>
-<script src="assets/terrain.js?v=4.3"></script>
-<script src="assets/pages.js?v=4.3"></script>
-<script src="assets/app.js?v=4.3"></script>
+<script src="assets/config.js?v=4.4"></script>
+<script src="assets/indicators.js?v=4.4"></script>
+<script src="assets/api.js?v=4.4"></script>
+<script src="assets/sectors-data.js?v=4.4"></script>
+<script src="assets/exchanges.js?v=4.4"></script>
+<script src="assets/charts.js?v=4.4"></script>
+<script src="assets/tools.js?v=4.4"></script>
+<script src="assets/terrain.js?v=4.4"></script>
+<script src="assets/pages.js?v=4.4"></script>
+<script src="assets/app.js?v=4.4"></script>
 </body>
 </html>

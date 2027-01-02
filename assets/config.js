@@ -8,13 +8,14 @@ window.FFT_CONFIG = {
   name: "Faizan Faisal Trades",
   shortName: "FFT",
   domain: "faizanfaisal.trade",
-  version: "4.3",
+  version: "4.4",
   tagline: "Order flow, levels and screeners in one browser terminal.",
   referralCode: "FFT",                  // placeholder referral code
   partnerName: "BingX",                 // placeholder partner — set real partner here
   partnerUrl: "#partner",               // placeholder referral link (replace with real affiliate URL)
   partnerIsPlaceholder: true,
   supportEmail: "hello@example.com",    // placeholder
+  discordUrl: "#community",             // placeholder; set real Discord invite URL
   defaultSymbol: "BTCUSDT",
   symbols: ["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","LINKUSDT","AVAXUSDT","NEARUSDT","ARBUSDT","OPUSDT","INJUSDT","SUIUSDT","PEPEUSDT","WIFUSDT","TAOUSDT","RENDERUSDT","FETUSDT","ONDOUSDT"],
   timeframes: ["1m","3m","5m","15m","30m","1h","2h","4h","6h","12h","1d","3d","1w","1M"],

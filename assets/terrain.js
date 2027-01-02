@@ -1,4 +1,4 @@
-/* Faizan Faisal Trades v4.3 — animated voxel hero terrain.
+/* Faizan Faisal Trades v4.4 — animated voxel hero terrain.
    Own dependency-free implementation of the reference technique:
    one instanced draw call of boxes, procedural sine + Gaussian-peak
    heights as a continuous function of time (no discrete states, so
@@ -18,12 +18,13 @@
 
   /* ---------- pure field math (shared by WebGL, fallback, tests) ---------- */
   const PEAKS = [ /* centers in 60x32 reference space: x, z, amplitude.
-     v4.3: front-right peak lowered/pushed back (was a dim brown clump
-     bottom-right); back-right peak raised so the ridge fills the
-     upper-right of the first viewport behind the headline. */
-    [15, 9, 0.88], [46, 19, 0.55], [32, 6, 0.75], [52, 5, 0.9]
+     v4.4: back-left/back-right peaks added and the whole ridge raised
+     so terrain crosses behind all four headline lines, including the
+     upper-right that was empty black in v4.3. */
+    [15, 9, 0.88], [46, 19, 0.55], [32, 6, 0.75], [52, 5, 0.9],
+    [7, 3, 0.72], [58, 2, 0.82]
   ];
-  const RAMP = ["#0E1430", "#1F48FF", "#13C2C2", "#FFF3E0", "#FF7A1A", "#E8D8D0"]
+  const RAMP = ["#141038", "#2743E8", "#0FB8B8", "#FFD9A0", "#FF7A1A", "#FFB3C8"]
     .map(h => [parseInt(h.slice(1, 3), 16) / 255,
                parseInt(h.slice(3, 5), 16) / 255,
                parseInt(h.slice(5, 7), 16) / 255]);
@@ -98,10 +99,11 @@
       float h = 0.33*sin(0.27*p.x + 0.6*t)*cos(0.30*p.y - 0.4*t)
               + 0.24*sin(0.10*p.x - 0.3*t + 0.07*p.y) + 0.5;
       h *= 0.5 + 0.5*(1.0 - abs(p.y - 15.5)/16.0);
-      vec4 pk[4];
+      vec4 pk[6];
       pk[0]=vec4(15.,9.,0.88,15.); pk[1]=vec4(46.,19.,0.55,46.);
       pk[2]=vec4(32.,6.,0.75,32.); pk[3]=vec4(52.,5.,0.9,52.);
-      for(int i=0;i<4;i++){
+      pk[4]=vec4(7.,3.,0.72,7.); pk[5]=vec4(58.,2.,0.82,58.);
+      for(int i=0;i<6;i++){
         vec2 d = vec2(p.x-pk[i].x, 1.4*(p.y-pk[i].y));
         h += pk[i].z*exp(-dot(d,d)/10.0)*(0.8+0.2*sin(1.3*t+pk[i].w));
       }
@@ -110,9 +112,9 @@
     }
     vec3 ramp(float h){
       float k = clamp(h/1.55, 0.0, 0.999)*5.0;
-      vec3 c0=vec3(0.055,0.078,0.188), c1=vec3(0.122,0.282,1.0),
-           c2=vec3(0.075,0.761,0.761), c3=vec3(1.0,0.953,0.878),
-           c4=vec3(1.0,0.478,0.102), c5=vec3(0.910,0.847,0.816);
+      vec3 c0=vec3(0.078,0.063,0.220), c1=vec3(0.153,0.263,0.910),
+           c2=vec3(0.059,0.722,0.722), c3=vec3(1.0,0.851,0.627),
+           c4=vec3(1.0,0.478,0.102), c5=vec3(1.0,0.702,0.784);
       if(k<1.0) return mix(c0,c1,k);
       if(k<2.0) return mix(c1,c2,k-1.0);
       if(k<3.0) return mix(c2,c3,k-2.0);
@@ -123,7 +125,7 @@
       vec2 ref = vec2(aCell.x/(uGrid.x-1.0)*59.0, aCell.y/(uGrid.y-1.0)*31.0);
       float h = heightAt(ref, uTime);
       vec3 world = vec3((aCell.x-(uGrid.x-1.0)/2.0)*uCell + aPos.x*0.8*uCell,
-                        aPos.y*h*6.0,
+                        aPos.y*h*7.4,
                         (aCell.y-(uGrid.y-1.0)/2.0)*uCell + aPos.z*0.8*uCell);
       vWorld = world; vNorm = aNorm; vColor = ramp(h);
       gl_Position = uMVP*vec4(world,1.0);
@@ -145,7 +147,7 @@
                /(1.0+0.045*dot(toB,toB)));
       vec3 col = vColor*light;
       float dist = length(uCam-vWorld);
-      float fog = smoothstep(27.0,62.0,dist); /* v4.3: cut fog density */
+      float fog = smoothstep(31.0,68.0,dist); /* v4.4: back ridge stays visible */
       col = mix(col, vec3(0.020,0.020,0.027), fog);
       gl_FragColor = vec4(col,1.0);
     }`;
@@ -259,10 +261,9 @@
       const driftX = Math.sin(t * 0.045) * 5.5;
       const radius = 24 + Math.sin(t * 0.03 + 1.2) * 2.0;
       const az = driftX / radius + smoothX * 0.08;
-      /* v4.3: eye lowered 14.5 -> 11.2 and target raised (renderGL)
-         so the ridge sits behind the headline in the first viewport
-         instead of below the fold. */
-      return [Math.sin(az) * radius, 11.2 + Math.sin(t * 0.037) * 0.9 - smoothY * 1.2,
+      /* v4.4: lower eye + lower target pitches the field upward in
+         frame; v4.3 still left the top headline lines on black. */
+      return [Math.sin(az) * radius, 8.8 + Math.sin(t * 0.037) * 0.7 - smoothY * 1.0,
               Math.cos(az) * radius];
     }
     function renderGL(t) {
@@ -272,7 +273,7 @@
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const eye = camera(t);
       const mvp = multiply(perspective(grid.fov, w / h, 0.1, 120),
-                           lookAt(eye, [0, 2.4, 0], [0, 1, 0]));
+                           lookAt(eye, [0, 1.1, 0], [0, 1, 0]));
       gl.uniform1f(uni.uTime, t);
       gl.uniformMatrix4fv(uni.uMVP, false, mvp);
       gl.uniform2f(uni.uGrid, grid.cols, grid.rows);
@@ -295,7 +296,7 @@
       smoothY = lerp(smoothY, targetY, 0.05);
       const cols = grid.cols, rows = grid.rows;
       const bw = w / cols * 1.06, bh = bw * 0.42;
-      const baseY = h * 0.81, xOff = Math.sin(t * 0.045) * 30 - smoothX * 8; /* v4.3: ridge raised */
+      const baseY = h * (w < 860 ? 0.68 : 0.63), xOff = Math.sin(t * 0.045) * 30 - smoothX * 8; /* v4.4: ridge behind full headline */
       for (let z = rows - 1; z >= 0; z--) {
         for (let x = 0; x < cols; x++) {
           const rx = x / (cols - 1) * 59, rz = z / (rows - 1) * 31;
@@ -303,13 +304,13 @@
           const c = colorRamp(hv);
           const px = x * bw + (z % 2) * bw * 0.5 - bw * 0.6 + xOff * (z / rows);
           const yBase = baseY - z * bh * 0.9 + smoothY * 14;
-          const colH = hv * h * 0.30;
+          const colH = hv * h * (w < 860 ? 0.36 : 0.43);
           const yTop = yBase - colH, dx = bw * 0.4, dy = bh * 0.5;
           const fogK = Math.min(1, Math.max(0, (rows - z) / rows));
-          const shade = (f) => { /* v4.3: fog 0.55 -> 0.30, exposure up */
-            const r = Math.min(255, Math.round(255 * (c[0] * f * (1 - fogK * 0.30) + 0.02 * fogK * 0.30)));
-            const g = Math.min(255, Math.round(255 * (c[1] * f * (1 - fogK * 0.30) + 0.02 * fogK * 0.30)));
-            const b = Math.min(255, Math.round(255 * (c[2] * f * (1 - fogK * 0.30) + 0.027 * fogK * 0.30)));
+          const shade = (f) => { /* v4.4: lighter fog so back ridge reads */
+            const r = Math.min(255, Math.round(255 * (c[0] * f * (1 - fogK * 0.22) + 0.02 * fogK * 0.22)));
+            const g = Math.min(255, Math.round(255 * (c[1] * f * (1 - fogK * 0.22) + 0.02 * fogK * 0.22)));
+            const b = Math.min(255, Math.round(255 * (c[2] * f * (1 - fogK * 0.22) + 0.027 * fogK * 0.22)));
             return `rgb(${r},${g},${b})`;
           };
           ctx.fillStyle = shade(0.74);

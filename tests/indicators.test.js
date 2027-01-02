@@ -119,5 +119,23 @@ ok("capWeightedMean caps whale", I.capWeightedMean(skewed, "h1") < 20 && I.capWe
 // Confluence score counts trues
 ok("confluenceScore", I.confluenceScore([true, false, true, true]) === 3);
 
+/* v4.4 regression: confluence vote directions (fresh comparison found
+   price below yearly VWAP voting bullish via stale weekly close). */
+{
+  const below = I.confluenceChecks({ price: 46656, ema200: 47000,
+    obv: 90, obvEma: 100, rsi: 42, vwap: 47514 });
+  ok("price below VWAP votes bearish", below[3] === false);
+  ok("price below EMA200 votes bearish", below[0] === false);
+  ok("OBV below its EMA votes bearish", below[1] === false);
+  ok("RSI under 50 votes bearish", below[2] === false);
+  ok("all-bearish row scores 0", I.confluenceScore(below) === 0);
+  const above = I.confluenceChecks({ price: 48000, ema200: 47000,
+    obv: 110, obvEma: 100, rsi: 58, vwap: 47514 });
+  ok("all-bullish row scores 4", I.confluenceScore(above) === 4);
+  const missing = I.confluenceChecks({ price: 48000, ema200: null,
+    obv: null, obvEma: null, rsi: null, vwap: null });
+  ok("missing inputs never vote bullish", I.confluenceScore(missing) === 0);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
