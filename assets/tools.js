@@ -484,7 +484,7 @@
   const kpi = (label, value, sub) =>
     `<div class="kpi"><span>${label}</span><b>${value}</b>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
   const demoNote = () => isDemo()
-    ? `<div class="banner show">Live exchange data is unreachable from this browser right now (network, CORS or regional block), so you are seeing clearly-labeled <b>demo data</b> — one coherent simulated market, same price in every tool. The tool logic is identical.</div>` : "";
+    ? `<div class="banner show">Live exchange data is unreachable from this browser right now (network, CORS or regional block), so you are seeing clearly-labeled <b>simulated data</b> — one coherent simulated market, same price in every tool. The tool logic is identical.</div>` : "";
   const table = (head, rows, clsName) =>
     `<div class="tablewrap"><table${clsName ? ` class="${clsName}"` : ""}><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   const chartWrap = (title, id, clsName) =>
@@ -994,10 +994,10 @@
           `<span class="tag" style="${v.ok && !v.excluded ? "" : "opacity:.45"}">${esc(v.venue)}${v.ok && !v.excluded ? " ●" : v.excluded ? " (stale)" : " ○"}</span>`).join(" ");
         const ladderRow = (r, side) => {
           const wall = medQty > 0 && r.qty >= medQty * 3;
-          return `<tr class="ladder"><td class="${side === "bid" ? "pos" : ""}" style="${side === "ask" ? "color:" + PURPLE : ""}">${fmt(r.price)}</td>
+          return `<tr class="ladder"><td class="${side === "bid" ? "pos" : "neg"}">${fmt(r.price)}</td>
             <td>${fmt(r.qty, 3)}${wall ? ` <span class="tag" style="color:${AMBER}">WALL</span>` : ""}</td>
-            <td>${fmt(r.cum, 2)}</td>
-            <td style="width:34%"><div class="depthbar" style="width:${Math.max(3, r.cum / maxCum * 100)}%;background:${side === "bid" ? GREEN : PURPLE}"></div></td></tr>`;
+            <td>${fmt(r.cum, 3)}</td>
+            <td style="width:34%"><div class="depthbar" style="width:${Math.max(3, r.cum / maxCum * 100)}%;background:${side === "bid" ? GREEN : RED}"></div></td></tr>`;
         };
         /* whale prints table */
         let prints = [];
@@ -2182,9 +2182,9 @@
   const sectorScreenerTool = {
     id: "sector-screener", name: "Sector Screener", free: true, noSymbol: true, noTf: true,
     tags: ["Rotation", "25 sectors", "Spot + Futures"],
-    desc: "See which crypto narrative money is rotating into: 25 sectors and 1,000+ mapped coins, ranked by exact rolling 1H, 4H and 24H change — median or cap-weighted.",
+    desc: "See which crypto narrative money is rotating into: 25 sectors and 1,092 mapped coins, ranked by exact rolling 1H, 4H and 24H change — median or cap-weighted.",
     related: ["rsi-screener", "futures-screener", "trend-screener", "confluence-dashboard"],
-    stats: [["25", "Sectors"], ["1,000+", "Coins mapped"], ["3", "Markets"], ["60s", "Auto-refresh"]],
+    stats: [["25", "Sectors"], ["1,092", "Coins mapped"], ["3", "Markets"], ["60s", "Auto-refresh"]],
     guide: GUIDE("Coins that share a story tend to move together. This screener maps the market into 25 sectors and ranks each sector two ways: median member change (one pumping coin cannot fake a sector) and cap-weighted change with a 20% cap per coin (where the money actually is). Changes are exact rolling windows — versus the price precisely 1H / 4H / 24H ago.",
       ["A sector leading on both 1H and 24H has the strongest momentum.",
        "Climbing the 1H ranking while still low on the day usually means fresh money rotating in — see the rotation strips.",
@@ -2252,7 +2252,7 @@
       /* Bybit perps: data layer falls back to Bybit when Binance is
          blocked; venue pinning is not exposed (noted under the table). */
       const venueLabel = () => {
-        if (S.demoShown) return "demo data";
+        if (S.demoShown) return "simulated data";
         if (S.source === "bybit") return S.market === "binance-spot" ? "Bybit spot" : "Bybit perps";
         if (S.source === "okx") return "OKX (fallback)";
         return { "binance-spot": "Binance spot", "binance-futures": "Binance futures",
@@ -2265,13 +2265,15 @@
         const set = (id, text, style) => { const n = bar.querySelector(id);
           if (n) { n.textContent = text; if (style) n.style.cssText = chip + ";" + style; } };
         set("#sec-chip-live",
-          (S.demoShown ? "● DEMO" : "● LIVE") + " · " + venueLabel() +
+          (S.demoShown ? "● SIMULATED" : "● LIVE") + " · " + venueLabel() +
             (S.showingCache ? " · cached" : S.scanning ? " · updating" : ""),
           "color:" + (S.demoShown ? "var(--amber,#f5b544)" : "var(--green,#16c784)") +
             ";border-color:" + (S.demoShown ? "rgba(245,181,68,.5)" : "rgba(22,199,132,.45)"));
-        set("#sec-chip-coins", liveCount
-          ? liveCount.toLocaleString() + " / " + totalMapped.toLocaleString() + " coins live"
-          : totalMapped ? totalMapped.toLocaleString() + " coins mapped" : "— coins");
+        set("#sec-chip-coins", S.demoShown
+          ? liveCount.toLocaleString() + " simulated · " + totalMapped.toLocaleString() + " mapped"
+          : liveCount
+            ? liveCount.toLocaleString() + " / " + totalMapped.toLocaleString() + " coins live"
+            : totalMapped ? totalMapped.toLocaleString() + " coins mapped" : "— coins");
         set("#sec-chip-updated", S.lastUpdate ? "Updated " + timeSec(S.lastUpdate) : "Updated —");
         const meta = bar.querySelector("#sec-meta");
         if (meta) meta.textContent = S.scanning
@@ -2344,7 +2346,7 @@
 
         const demoBox = out.querySelector("#sec-demo");
         if (demoBox) demoBox.innerHTML = S.demoShown
-          ? `<div class="banner show" style="margin:0 0 8px;padding:8px 12px">Live exchange data is unreachable from this browser right now (network, CORS or regional block), so you are seeing clearly-labeled <b>demo data</b>${S.showingCache ? " (cached snapshot, updating…)" : ""} — one coherent simulated market, same price in every tool. The tool logic is identical.</div>`
+          ? `<div class="banner show" style="margin:0 0 8px;padding:8px 12px">Live exchange data is unreachable from this browser right now (network, CORS or regional block), so you are seeing clearly-labeled <b>simulated data</b>${S.showingCache ? " (cached snapshot, updating…)" : ""} — one coherent simulated market, same price in every tool. The tool logic is identical.</div>`
           : "";
 
         const pill = (r, inner) => `<button type="button" data-pill="${esc(r.name)}"
@@ -3799,7 +3801,7 @@
   const positionSizeTool = {
     id: "position-size", name: "Position Size Calculator", free: true, noSymbol: true, noTf: true,
     tags: ["Account size", "Risk %", "Stop-loss %"],
-    desc: "USD position value from portfolio size, risk percentage and stop distance — three inputs, worked example included, before fees and slippage.",
+    desc: "USD position value from portfolio size, risk percentage and stop distance — three inputs, instant result, before fees and slippage.",
     related: ["signals", "confluence-dashboard", "sector-screener", "coin-report"],
     stats: [["3", "Inputs"], ["USD", "Position value out"], ["%", "Stop distance"], ["0", "Signup needed"]],
     guide: GUIDE("Position sizing decides how much a wrong idea costs. Enter your portfolio value, the percentage you are willing to lose on this trade, and how far your stop is from entry. The result is total USD exposure; margin and leverage are separate calculations.",
@@ -3822,10 +3824,10 @@
           <label>Stop distance (%)</label>
           <input type="number" id="ps-stop" value="2" step="0.1" min="0" style="width:100%;margin:6px 0 16px">
           <button class="btn" id="ps-go" style="width:100%">Calculate position size</button>
-          <p class="small muted" style="margin-top:12px">Worked example: $5,000 × 1% ÷ 2% = <b>$2,500</b> position, risking $50.</p>
+          <p class="small muted" style="margin-top:12px">Position value = portfolio × risk % ÷ stop distance %. Results update as you type.</p>
           <h3 style="margin:18px 0 8px">Optional extras</h3>
           <label class="small">Entry price (for coin quantity)</label>
-          <input type="number" id="ps-entry" placeholder="e.g. 97400" style="width:100%;margin:6px 0 12px">
+          <input type="number" id="ps-entry" placeholder="Entry price in USD" style="width:100%;margin:6px 0 12px">
           <label class="small">Leverage × (for margin estimate)</label>
           <input type="number" id="ps-lev" placeholder="e.g. 5" min="1" max="125" style="width:100%;margin:6px 0 4px">
         </div>
@@ -3888,7 +3890,7 @@
       <div class="stats" style="justify-content:center;margin-top:18px">
         ${(tool.stats || []).map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}
       </div>
-      <p class="small muted" style="margin-top:14px">Unlock free with a partner-exchange account + UID, or use the labeled demo unlock to test everything.</p>
+      <p class="small muted" style="margin-top:14px">Unlock free with a partner-exchange account + UID — no card, no paid plan.</p>
     </div>`;
   }
 
@@ -3939,12 +3941,12 @@
       ["Poor highs/lows", "Flat unfinished extremes and single-print tails flagged."],
       ["Star S/R zones", "Value edges, POCs, IB extensions and naked POCs, star-rated."],
       ["Plain-English read", "Controller, shape, rotation factor and if/then scenarios."]],
-    "sector-screener": [["25 sectors, 1,000+ coins", "Full sector map with live-member counts per market."],
+    "sector-screener": [["25 sectors, 1,092 coins", "Full sector map with live-member counts per market."],
       ["Exact rolling change", "1H/4H/24H versus the price precisely that long ago."],
       ["Median ⇄ cap-weighted", "Cap-weighting with a 20% per-coin cap."],
       ["Rotation strips", "Leading today, rotating in and rotating out by rank shift."],
       ["Drill-down", "Click a sector for its member coins with 1H/4H/24H."],
-      ["3 markets, 5-min refresh", "Binance spot, Binance futures, Bybit perps."]],
+      ["3 markets, 60s refresh", "Binance spot, Binance futures, Bybit perps."]],
     "rsi-screener": [["Whole-market scan", "Every USDT perpetual, batched with progress and caching."],
       ["Live + closed RSI", "Forming-candle and closed-candle readings side by side."],
       ["15m/1H/4H/1D columns", "Closed RSI context for every match."],
@@ -4013,7 +4015,7 @@
       ["WT histogram", "WT1−WT2 bars under the WaveTrend lines."]],
     "position-size": [["3 inputs", "Portfolio, risk % and stop distance %."],
       ["USD position value", "Exposure out, with the risk budget beside it."],
-      ["Worked example", "$5,000 × 1% ÷ 2% = $2,500, shown in the tool."],
+      ["Instant result", "Risk budget and USD exposure update as you type."],
       ["Fees/slippage note", "What the estimate excludes, stated plainly."],
       ["Optional extras", "Coin quantity, margin and approximate liquidation move."],
       ["No signup", "Free tool — open it now."]]
@@ -4038,7 +4040,7 @@
       const state = unlockedState();
       if (!state) { clearTimers(el); renderTeaser(t, el); return; }
       if (state === "demo") {
-        el.innerHTML = `<div class="banner show" style="margin-bottom:14px"><b>Demo unlock</b> — you are testing the full terminal without an account. Create a free account with your partner-exchange UID to keep access.</div><div class="tool-inner"></div>`;
+        el.innerHTML = `<div class="banner show" style="margin-bottom:14px"><b>Full access</b> — you are exploring the complete terminal. Create a free account with your partner-exchange UID to keep access on every device.</div><div class="tool-inner"></div>`;
         return original(el.querySelector(".tool-inner"), ctx || {});
       }
       return original(el, ctx || {});

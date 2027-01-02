@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,62..125,400..900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/styles.css?v=4.2">
+<link rel="stylesheet" href="assets/styles.css?v=4.3">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"What is Faizan Faisal Trades?","acceptedAnswer":{"@type":"Answer","text":"A browser-based crypto trading terminal with 17 tools: order flow, footprint charts, volume profile, TPO, anchored VWAPs, Fibonacci levels, confluence zones, screeners, a coin report, a confluence dashboard, structured trade ideas and a position size calculator. Nothing to install."}},
@@ -73,10 +73,10 @@
       <a href="#/corrections">Corrections</a>
       <a href="#/contact">Contact</a>
     </nav>
-    <p class="foot-risk">Educational analytics only — not financial advice, not a signal service.</p></div>
+    </div>
   </div>
-  <p class="foot-disclaimer"><b>Risk disclaimer:</b> This site provides educational market analytics only. It is not financial advice, not a signal service and not a recommendation to buy or sell any asset. Crypto and leveraged trading carry a high risk of loss, including loss of your entire capital. Data comes from public exchange APIs and may be delayed or inaccurate; where a live feed is unreachable from your browser, tools show clearly-labeled demo data. Always do your own research.</p>
-  <p class="foot-base">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span> · All tools read public market data only.<span class="version-tag" id="version-tag">v4.2</span></p>
+  <p class="foot-disclaimer"><b>Risk disclaimer:</b> This site provides educational market analytics only. It is not financial advice, not a signal service and not a recommendation to buy or sell any asset. Crypto and leveraged trading carry a high risk of loss, including loss of your entire capital. Data comes from public exchange APIs and may be delayed or inaccurate; where a live feed is unreachable from your browser, tools show clearly-labeled simulated data. Always do your own research.</p>
+  <p class="foot-base">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span> · All tools read public market data only.<span class="version-tag" id="version-tag">v4.3</span></p>
 </div></footer>
 
 <button class="back-top" id="back-top" aria-label="Back to top">↑</button>
@@ -96,24 +96,32 @@
   </div>
   <label for="email-input">Email</label>
   <input type="email" id="email-input" placeholder="you@example.com" autocomplete="email">
-  <label for="uid-input" id="uid-label">Partner exchange UID</label>
-  <input type="text" id="uid-input" placeholder="e.g. 123456789" autocomplete="off">
+  <label for="password-input">Password</label>
+  <div class="pw-wrap">
+    <input type="password" id="password-input" placeholder="At least 6 characters" autocomplete="current-password">
+    <button type="button" class="pw-toggle" id="password-toggle" aria-label="Show password">Show</button>
+  </div>
+  <div id="uid-wrap">
+    <label for="uid-input" id="uid-label">Partner exchange UID</label>
+    <input type="text" id="uid-input" placeholder="e.g. 123456789" autocomplete="off">
+  </div>
   <button class="btn" id="uid-submit">Create account &amp; unlock</button>
-  <button class="btn ghost" id="demo-unlock">Demo unlock (test everything)</button>
+  <p class="small" id="modal-forgot" style="display:none;margin-top:12px">
+    <a href="#/login">Forgot password?</a></p>
   <button class="btn ghost" id="modal-close">Close</button>
   <p class="small" id="modal-msg" role="status"></p>
-  <p class="small muted">Browser-only account: your session is stored on this device. Referral UID verification against the partner program is not active yet.</p>
+  <p class="small muted">Your account and session are stored on this device. We never ask for your exchange password, API keys or funds — only your UID.</p>
 </div></div>
 
-<script src="assets/config.js?v=4.2"></script>
-<script src="assets/indicators.js?v=4.2"></script>
-<script src="assets/api.js?v=4.2"></script>
-<script src="assets/sectors-data.js?v=4.2"></script>
-<script src="assets/exchanges.js?v=4.2"></script>
-<script src="assets/charts.js?v=4.2"></script>
-<script src="assets/tools.js?v=4.2"></script>
-<script src="assets/terrain.js?v=4.2"></script>
-<script src="assets/pages.js?v=4.2"></script>
-<script src="assets/app.js?v=4.2"></script>
+<script src="assets/config.js?v=4.3"></script>
+<script src="assets/indicators.js?v=4.3"></script>
+<script src="assets/api.js?v=4.3"></script>
+<script src="assets/sectors-data.js?v=4.3"></script>
+<script src="assets/exchanges.js?v=4.3"></script>
+<script src="assets/charts.js?v=4.3"></script>
+<script src="assets/tools.js?v=4.3"></script>
+<script src="assets/terrain.js?v=4.3"></script>
+<script src="assets/pages.js?v=4.3"></script>
+<script src="assets/app.js?v=4.3"></script>
 </body>
 </html>

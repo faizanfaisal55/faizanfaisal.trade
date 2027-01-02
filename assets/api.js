@@ -87,6 +87,36 @@
     return value;
   }
 
+  /* Persistent last-good (v4.3 stale-cache fallback): the last live
+     result for hero/strip/ticker/allTickers is kept in localStorage.
+     When every venue fails — including on a fresh page load during an
+     outage — callers get that real data marked stale with its age
+     instead of simulated data. Max age 24h; storage failures (quota,
+     private mode, node tests) degrade silently to in-memory only. */
+  const LG_MAX_AGE = 864e5;
+  let lastStale = null; /* {what, ageMs, at} */
+  function persistSet(key, value) {
+    try {
+      if (typeof localStorage === "undefined") return;
+      localStorage.setItem("fft_lg_" + key,
+        JSON.stringify({ ts: Date.now(), value }));
+    } catch (e) {}
+  }
+  function persistGet(key) {
+    try {
+      if (typeof localStorage === "undefined") return null;
+      const raw = localStorage.getItem("fft_lg_" + key);
+      if (!raw) return null;
+      const rec = JSON.parse(raw);
+      if (!rec || !rec.ts || Date.now() - rec.ts > LG_MAX_AGE) return null;
+      return rec; /* {ts, value} */
+    } catch (e) { return null; }
+  }
+  function markStale(what, ts) {
+    lastStale = { what, ageMs: Date.now() - ts, at: Date.now() };
+    return lastStale;
+  }
+
   async function getJson(url, timeoutMs = 9000) {
     const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
     let t = null;
@@ -119,7 +149,10 @@
      price(symbol, t) is a pure function of (symbol, hour), so klines of
      every timeframe, ticker, depth mid and trades all agree on the
      current price. Mean reversion toward BASE keeps paths sane. */
-  const BASE = { BTCUSDT: 97400, ETHUSDT: 3420, SOLUSDT: 214, BNBUSDT: 695, XRPUSDT: 2.35, DOGEUSDT: 0.32, ADAUSDT: 0.98, LINKUSDT: 22.4, AVAXUSDT: 38, NEARUSDT: 5.1, ARBUSDT: 0.82, OPUSDT: 1.75, INJUSDT: 21, SUIUSDT: 4.4, PEPEUSDT: 0.000018, WIFUSDT: 2.1, TAOUSDT: 480, RENDERUSDT: 7.2, FETUSDT: 1.35, ONDOUSDT: 1.32 };
+  /* Simulated-market anchors, kept near recent live levels (BTC
+     re-anchored v4.3) so a labeled simulated fallback never shows a
+     stale mock price far from the real market. */
+  const BASE = { BTCUSDT: 46850, ETHUSDT: 3420, SOLUSDT: 214, BNBUSDT: 695, XRPUSDT: 2.35, DOGEUSDT: 0.32, ADAUSDT: 0.98, LINKUSDT: 22.4, AVAXUSDT: 38, NEARUSDT: 5.1, ARBUSDT: 0.82, OPUSDT: 1.75, INJUSDT: 21, SUIUSDT: 4.4, PEPEUSDT: 0.000018, WIFUSDT: 2.1, TAOUSDT: 480, RENDERUSDT: 7.2, FETUSDT: 1.35, ONDOUSDT: 1.32 };
   const DEMO_ANCHOR_HOUR = Math.floor(Date.UTC(2025, 0, 1) / 36e5);
   const demoPaths = {}; /* symbol -> {logPrices: Float64Array-ish[], computedToHour} */
 
@@ -459,34 +492,45 @@
   });
   async function ticker24(symbol, market = "spot") {
     symbol = symOf(symbol); market = normMarket(market);
+    const lgKey = "ticker:" + market + ":" + symbol;
+    const done = (result, source) => {
+      persistSet(lgKey, { ...result, source });
+      return label(result, source, "ticker24");
+    };
     if (!forceDemo) {
       try {
         const d = await getJson(`${market === "futures" ? FUT : SPOT}/ticker/24hr?symbol=${symbol}`);
-        return label(normTicker(d), "binance", "ticker24");
+        return done(normTicker(d), "binance");
       } catch (e) {
         try {
           const category = market === "futures" ? "linear" : "spot";
           const d = await getJson(`${BYBIT}/market/tickers?category=${category}&symbol=${symbol}`);
           if (!d || d.retCode !== 0 || !d.result.list.length) throw new Error("Bybit ticker");
           const t = d.result.list[0];
-          return label({
+          return done({
             symbol, lastPrice: +t.lastPrice, openPrice: +t.prevPrice24h,
             priceChangePercent: +t.price24hPcnt * 100, quoteVolume: +t.turnover24h,
             volume: +t.volume24h, highPrice: +t.highPrice24h, lowPrice: +t.lowPrice24h
-          }, "bybit", "ticker24");
+          }, "bybit");
         } catch (e2) {
           try {
             const d = await getJson(`${OKX}/market/ticker?instId=${okxInst(symbol, market)}`);
             if (!d || d.code !== "0") throw new Error("OKX ticker");
             const t = d.data[0];
-            return label({
+            return done({
               symbol, lastPrice: +t.last, openPrice: +t.open24h,
               priceChangePercent: (+t.last / +t.open24h - 1) * 100,
               quoteVolume: +t.volCcy24h * +t.last, volume: +t.volCcy24h,
               highPrice: +t.high24h, lowPrice: +t.low24h
-            }, "okx", "ticker24");
-          } catch (e3) { /* demo below */ }
+            }, "okx");
+          } catch (e3) { /* stale/demo below */ }
         }
+      }
+      const lg = persistGet(lgKey);
+      if (lg && lg.value && lg.value.lastPrice > 0) {
+        const stale = { ...lg.value, stale: true, ageMs: Date.now() - lg.ts };
+        markStale("ticker24", lg.ts);
+        return label(stale, lg.value.source || "stale", "ticker24");
       }
     }
     return label(demoTicker(symbol), "demo", "ticker24");
@@ -531,12 +575,28 @@
         }
       }
     }
+    if ((!result || !result.length) && !forceDemo) {
+      const lg = persistGet("alltickers:" + market);
+      if (lg && Array.isArray(lg.value) && lg.value.length) {
+        result = lg.value; source = lg.value.source || "stale";
+        result.stale = true; result.ageMs = Date.now() - lg.ts;
+        markStale("allTickers24", lg.ts);
+      }
+    }
     if (!result || !result.length) {
       result = Object.keys(BASE).map(demoTicker);
       source = "demo";
     }
     label(result, source, "allTickers24");
-    if (source !== "demo") cacheSet(cacheKey, result, 30000);
+    if (source !== "demo" && !result.stale) {
+      cacheSet(cacheKey, result, 30000);
+      const slim = result.map(t => ({ symbol: t.symbol, lastPrice: t.lastPrice,
+        openPrice: t.openPrice, priceChangePercent: t.priceChangePercent,
+        quoteVolume: t.quoteVolume, volume: t.volume,
+        highPrice: t.highPrice, lowPrice: t.lowPrice }));
+      slim.source = source;
+      persistSet("alltickers:" + market, slim);
+    }
     return result;
   }
 
@@ -1088,13 +1148,22 @@
           const result = await HERO_FETCHERS[venue](symbol, timeoutMs);
           heroLastGood.set(symbol, result);
           heroPreferred.set(symbol, venue);
+          persistSet("hero:" + symbol, result);
           return label(result, venue, "heroFeed");
         } catch (e) { /* next venue; first success wins */ }
       }
       const last = heroLastGood.get(symbol);
       if (last) {
         const staleCopy = { ...last, stale: true, ageMs: Date.now() - last.ts, demo: false };
+        markStale("heroFeed", last.ts);
         return label(staleCopy, last.venue, "heroFeed");
+      }
+      const lg = persistGet("hero:" + symbol);
+      if (lg && lg.value && lg.value.bids && lg.value.bids.length) {
+        const staleCopy = { ...lg.value, stale: true,
+          ageMs: Date.now() - lg.ts, demo: false };
+        markStale("heroFeed", lg.ts);
+        return label(staleCopy, lg.value.venue || "stale", "heroFeed");
       }
     }
     return label(demoHero(symbol), "demo", "heroFeed");
@@ -1147,13 +1216,22 @@
           const rows = await stripFromVenue(venue, wanted, timeoutMs);
           stripPreferred = venue;
           stripLastGood = { key, rows: rows.map(r => ({ ...r })), venue, ts: Date.now() };
+          persistSet("strip:" + key, { rows: stripLastGood.rows, venue });
           return label(stripResult(rows, venue, false, stripLastGood.ts), venue, "tickerStrip");
         } catch (e) { /* next venue */ }
       }
       if (stripLastGood && stripLastGood.key === key) {
         const rows = stripLastGood.rows.map(r => ({ ...r }));
+        markStale("tickerStrip", stripLastGood.ts);
         return label(stripResult(rows, stripLastGood.venue, true, stripLastGood.ts),
           stripLastGood.venue, "tickerStrip");
+      }
+      const lg = persistGet("strip:" + key);
+      if (lg && lg.value && Array.isArray(lg.value.rows) && lg.value.rows.length) {
+        const rows = lg.value.rows.map(r => ({ ...r }));
+        markStale("tickerStrip", lg.ts);
+        return label(stripResult(rows, lg.value.venue || "stale", true, lg.ts),
+          lg.value.venue || "stale", "tickerStrip");
       }
     }
     const rows = wanted.map(s => {
@@ -1170,13 +1248,14 @@
     futuresMeta, fundingRate, openInterest, openInterestInfo,
     symbols, marketCaps, marketCapFor, rollingChange, rollingChanges,
     isDemo: () => demoMode,
+    staleInfo: () => lastStale,
     onDemoChange: f => listeners.push(f),
     sources: () => ({ ...lastSources }),
     setForceDemo: v => { forceDemo = !!v; if (forceDemo) setDemo(true); },
     isForceDemo: () => forceDemo,
     clearCache: () => {
       cache.clear(); heroLastGood.clear(); heroPreferred.clear(); okxCtVal.clear();
-      stripLastGood = null; stripPreferred = null;
+      stripLastGood = null; stripPreferred = null; lastStale = null;
     },
     BASE, TIMEFRAMES, TF_MS,
     _internals: {

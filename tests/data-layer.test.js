@@ -332,6 +332,48 @@ const failAll = [
   ok("agg hanging venue times out, rest merged", Date.now() - t1 < 1500 &&
     agg7.includedVenues.length === 6 && !agg7.includedVenues.includes("Gate"));
 
+
+  /* ---------- v4.3 persistent stale-cache fallback ---------- */
+  const store = {};
+  global.localStorage = {
+    getItem: k => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: k => { delete store[k]; }
+  };
+  reset();
+  mockFetch([
+    { match: "api.bybit.com/v5/market/tickers", reply: bybitTicker },
+    { match: "api.bybit.com/v5/market/orderbook", reply: bybitBook }
+  ]);
+  const hLive = await A.heroFeed("BTCUSDT");
+  ok("persist: live hero stored", hLive.demo === false &&
+    !!store["fft_lg_hero:BTCUSDT"]);
+  const tickLive = await A.ticker24("BTCUSDT", "futures");
+  ok("persist: live ticker stored (bybit fallback path)",
+    tickLive.source === "bybit" && !!store["fft_lg_ticker:futures:BTCUSDT"]);
+  /* Fresh page load during outage: memory cleared, storage remains. */
+  A.clearCache();
+  mockFetch([{ match: "https://", reply: new Error("all down") }]);
+  const hStale = await A.heroFeed("BTCUSDT", { timeoutMs: 60 });
+  ok("persist: hero stale from storage, not demo",
+    hStale.stale === true && hStale.demo === false &&
+    hStale.lastPrice === hLive.lastPrice && hStale.ageMs >= 0);
+  ok("persist: staleInfo reports hero age",
+    A.staleInfo() && A.staleInfo().what === "heroFeed");
+  const tickStale = await A.ticker24("BTCUSDT", "futures");
+  ok("persist: ticker stale from storage, not demo",
+    tickStale.stale === true && tickStale.source === "bybit" &&
+    tickStale.lastPrice === tickLive.lastPrice);
+  /* Expired (>24h) storage is ignored -> labeled demo. */
+  const rec = JSON.parse(store["fft_lg_hero:BTCUSDT"]);
+  rec.ts = Date.now() - 25 * 36e5;
+  store["fft_lg_hero:BTCUSDT"] = JSON.stringify(rec);
+  A.clearCache();
+  const hExpired = await A.heroFeed("BTCUSDT", { timeoutMs: 60 });
+  ok("persist: expired storage ignored -> demo labeled",
+    hExpired.demo === true && hExpired.stale === false);
+  delete global.localStorage;
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR", e); process.exit(1); });

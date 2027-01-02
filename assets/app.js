@@ -1,4 +1,4 @@
-/* Faizan Faisal Trades v4.2 — app shell.
+/* Faizan Faisal Trades v4.3 — app shell.
    Hash SPA: #/ home (section anchors #tools #order-flow #how #partner
    #guides #faq #verification), #/tool/<id> feature/tool pages.
    Consumes window.FFT_CONFIG, window.FFT_TOOLS, window.FFT_HELP (tools.js),
@@ -193,6 +193,10 @@
     $("tab-login").className = "btn small" + (m === "login" ? "" : " ghost");
     $("uid-submit").textContent = m === "signup" ? "Create account & unlock" : "Log in & unlock";
     $("modal-title").textContent = m === "signup" ? "Unlock all 17 tools — free" : "Welcome back";
+    const uidWrap = $("uid-wrap");
+    if (uidWrap) uidWrap.style.display = m === "signup" ? "" : "none";
+    const forgot = $("modal-forgot");
+    if (forgot) forgot.style.display = m === "login" ? "" : "none";
   }
   $("tab-signup").onclick = () => setAuthMode("signup");
   $("tab-login").onclick = () => setAuthMode("login");
@@ -200,48 +204,84 @@
   const navCta = $("nav-cta"), navLogin = $("nav-login");
   const refreshNav = () => {
     const s = session();
-    navCta.textContent = s ? "Dashboard" : "Get started";
+    navCta.textContent = (s || unlocked()) ? "Dashboard" : "Get started";
     if (navLogin) navLogin.textContent = s ? "Log out" : (unlocked() ? "Unlocked ✓" : "Log in");
   };
-  $("demo-unlock").onclick = () => {
-    localStorage.setItem("fft_unlocked", "1"); closeModal(); refreshNav(); route();
+  const passHash = (email, pass) => {
+    let h1 = 2166136261, h2 = 424242;
+    const str = email + "::" + pass;
+    for (let i = 0; i < str.length; i++) {
+      h1 = Math.imul(h1 ^ str.charCodeAt(i), 16777619);
+      h2 = Math.imul(h2 ^ str.charCodeAt(i), 31) + i;
+    }
+    return (h1 >>> 0).toString(36) + "." + (h2 >>> 0).toString(36);
   };
-  function doAuth(mode, emailRaw, uidRaw, msg, after) {
+  function doAuth(mode, emailRaw, uidRaw, passRaw, msg, after) {
     const email = String(emailRaw || "").trim().toLowerCase();
     const uid = String(uidRaw || "").trim();
+    const pass = String(passRaw || "");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { msg.textContent = "Please enter a valid email address."; return; }
-    if (!/^[A-Za-z0-9-]{4,32}$/.test(uid)) { msg.textContent = "Please enter a valid " + CFG.partnerName + " UID (4–32 letters/numbers)."; return; }
+    if (pass.length < 6) { msg.textContent = "Please enter a password of at least 6 characters."; return; }
     let users = {};
     try { users = JSON.parse(localStorage.getItem("fft_users") || "{}"); } catch (e) { users = {}; }
+    let accountUid = uid;
     if (mode === "login") {
       if (!users[email]) { msg.textContent = "No account found for this email on this device — sign up first."; return; }
-      if (users[email].uid !== uid) { msg.textContent = "That UID does not match this account."; return; }
+      if (!users[email].pass) {
+        msg.textContent = "This account predates passwords. Sign up again with the same email and UID to set one.";
+        return;
+      }
+      if (users[email].pass !== passHash(email, pass)) {
+        msg.textContent = "That password does not match this account."; return;
+      }
+      accountUid = users[email].uid;
     } else {
+      if (!/^[A-Za-z0-9-]{4,32}$/.test(uid)) { msg.textContent = "Please enter a valid " + CFG.partnerName + " UID (4–32 letters/numbers)."; return; }
       if (users[email] && users[email].uid !== uid) { msg.textContent = "This email is already registered with a different UID — log in instead."; return; }
-      users[email] = { uid, createdAt: users[email] ? users[email].createdAt : Date.now() };
+      users[email] = { uid, pass: passHash(email, pass),
+        createdAt: users[email] ? users[email].createdAt : Date.now() };
       localStorage.setItem("fft_users", JSON.stringify(users));
     }
-    localStorage.setItem("fft_session", JSON.stringify({ email, uid, ts: Date.now() }));
+    localStorage.setItem("fft_session", JSON.stringify({ email, uid: accountUid, ts: Date.now() }));
     localStorage.setItem("fft_unlocked", "1");
-    localStorage.setItem("fft_uid", uid);
+    localStorage.setItem("fft_uid", accountUid);
     msg.textContent = (mode === "signup" ? "Account created" : "Logged in") +
-      " — all 17 tools unlocked on this device. Note: partner UID verification is not active yet (placeholder referral program).";
+      " — all 17 tools are unlocked. Your session is saved on this device.";
     refreshNav();
     setTimeout(after || (() => { closeModal(); route(); }), 800);
     return true;
   }
   $("uid-submit").onclick = () =>
-    doAuth(authMode, $("email-input").value, $("uid-input").value, $("modal-msg"));
+    doAuth(authMode, $("email-input").value, $("uid-input").value,
+      ($("password-input") || {}).value, $("modal-msg"));
+  const wirePwToggle = (btnId, inputId) => {
+    const btn = $(btnId), input = $(inputId);
+    if (!btn || !input) return;
+    btn.onclick = () => {
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.textContent = show ? "Hide" : "Show";
+      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    };
+  };
+  wirePwToggle("password-toggle", "password-input");
+  const modalForgot = $("modal-forgot");
+  if (modalForgot) modalForgot.onclick = e => {
+    e.preventDefault(); closeModal();
+    try { sessionStorage.setItem("fft_forgot", "1"); } catch (err) {}
+    location.hash = "#/login";
+    if ((location.hash || "") === "#/login") route();
+  };
   const logout = () => {
     localStorage.removeItem("fft_session"); localStorage.removeItem("fft_unlocked");
     refreshNav(); route();
   };
   navCta.onclick = () => {
-    location.hash = session() ? "#/dashboard" : "#/signup";
+    location.hash = (session() || unlocked()) ? "#/dashboard" : "#/signup";
   };
   if (navLogin) navLogin.onclick = () => {
     if (session()) return logout();
-    location.hash = "#/login";
+    location.hash = unlocked() ? "#/dashboard" : "#/login";
   };
   refreshNav();
 
@@ -349,12 +389,19 @@
     }, { passive: true });
     (function ringLoop() {
       rx += (tx - rx) * 0.18; ry += (ty - ry) * 0.18;
-      const half = ring.classList.contains("big") ? 36 : 17;
+      const half = ring.classList.contains("big") ? 22 : 11;
       ring.style.transform = `translate(${rx - half}px,${ry - half}px)`;
       requestAnimationFrame(ringLoop);
     })();
   }
 
+  document.addEventListener("click", e => {
+    const t = e.target.closest && e.target.closest("[data-toc]");
+    if (!t) return;
+    e.preventDefault();
+    const el = document.getElementById(t.getAttribute("data-toc"));
+    if (el) el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" });
+  });
   /* guide deep-links: remember to scroll to the guide on the tool page */
   document.addEventListener("click", e => {
     const g = e.target.closest && e.target.closest("[data-guide]");
@@ -381,11 +428,19 @@
     "rsi-checker": '<path d="M4 12h4l2-6 4 12 2-6h4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
     "cipher-b": '<circle cx="8" cy="12" r="4.5" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="16" cy="12" r="4.5" stroke="currentColor" stroke-width="2" fill="none" opacity=".6"/>'
   };
-  const icon = id => `<span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id] || ICONS["order-flow"]}</svg></span>`;
+  const ICON_COLORS = {
+    "order-flow": "#ff7a1a", "footprint": "#a855f7", "volume-profile": "#13c2c2",
+    "tpo": "#22d3ee", "sector-screener": "#22c55e", "rsi-screener": "#f59e0b",
+    "futures-screener": "#f43f5e", "trend-screener": "#4ade80",
+    "confluence-zones": "#ffb17a", "anchored-vwap": "#2f5bff",
+    "fibonacci": "#e879f9", "coin-report": "#facc15",
+    "confluence-dashboard": "#13c2c2", "signals": "#ff7a1a",
+    "rsi-checker": "#fb923c", "cipher-b": "#38bdf8", "position-size": "#a3e635"
+  };
+  const icon = id => `<span class="icon" style="--ic:${ICON_COLORS[id] || "#ff7a1a"}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id] || ICONS["order-flow"]}</svg></span>`;
   const badge = t => `<span class="pill ${t.free ? "free" : "gated"}">${t.free ? "Free · no signup" : "Free account"}</span>`;
   const toolCard = (t, i, featured, toApp) => `<article class="card rv${featured ? " featured" : ""}" data-cat="${esc(TOOL_CATS[t.id] || "Tools")}" data-free="${t.free ? "1" : "0"}" style="--d:${Math.min(i || 0, 8)}">
-    <div class="card-top">${badge(t)}<span class="card-arrow" aria-hidden="true">↗</span></div>
-    ${icon(t.id)}
+    <div class="card-top">${icon(t.id)}${badge(t)}<span class="card-arrow" aria-hidden="true">↗</span></div>
     <h3>${esc(t.name)}</h3><p>${esc(t.desc || "")}</p>
     <div class="tags">${(t.tags || []).map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>
     <a class="open" href="${toApp ? "#/tool/" + t.id : "#/feature/" + t.id}">${toApp ? "Open" : "Explore"} ${esc(t.name)} <span class="arr">→</span></a></article>`;
@@ -401,14 +456,11 @@
       <div class="hero-shade" aria-hidden="true"></div>
       <div class="wrap hero-inner">
       <div class="hero-copy">
-      <span class="pill eyebrow">17 tools · 3 without signup</span>
-      <p class="hero-kicker">Crypto order-flow terminal</p>
+      <span class="pill eyebrow">Crypto order-flow terminal · 17 tools · 3 without signup</span>
       <h1><span class="line" style="--d:0"><span>Price shows</span></span><span class="line" style="--d:1"><span>the move.</span></span><span class="line outline" style="--d:2"><span>Order flow</span></span><span class="line orange" style="--d:3"><span>shows hands.</span></span></h1>
-      <p class="sub">Crypto trading terminal for order flow, in your browser. Explore
-        <a href="#/tool/footprint">crypto footprint charts</a>, volume profiles and market-wide screeners.
-        The <a href="#/tool/sector-screener">Sector Screener</a>, <a href="#/tool/confluence-dashboard">Confluence Dashboard</a>
-        and <a href="#/tool/position-size">position size calculator</a> open with no account at all — the other 14 tools
-        unlock free with a ${esc(CFG.partnerName)} account opened through our referral.</p>
+      <p class="sub">Order flow, <a href="#/tool/footprint">footprint charts</a>, volume profiles and
+        market-wide screeners in your browser. Three tools open with no account — the other 14 unlock
+        free with a ${esc(CFG.partnerName)} account through our referral.</p>
       <div class="hero-cta">
         <a class="btn" href="#/signup">Create free account</a>
         <a class="btn ghost" href="#/tool/sector-screener">Try a tool — no signup</a>
@@ -422,11 +474,11 @@
         <div class="stat"><b>$0</b><span>Price</span></div>
       </div>
       </div>
-      <a class="hero-disc" href="#tools" aria-label="Browse all 17 tools">
+      <a class="hero-disc" href="#tools" aria-label="Enter terminal — browse all 17 tools">
         <svg viewBox="0 0 200 200" aria-hidden="true"><defs>
           <path id="disc-circle" d="M100,100 m-78,0 a78,78 0 1,1 156,0 a78,78 0 1,1 -156,0"/></defs>
-          <text><textPath href="#disc-circle">17 tools · 3 free · no signup · </textPath></text></svg>
-        <span class="disc-arrow">↘</span></a>
+          <text><textPath href="#disc-circle">Enter terminal · 17 tools · 3 free · </textPath></text></svg>
+        <span class="disc-arrow">Enter<br>terminal ↓</span></a>
       <div class="float-chips" aria-hidden="true">
         <span class="float-chip">Bid depth<b id="chip-depth">—</b></span>
         <span class="float-chip">Open interest<b id="chip-oi">—</b></span>
@@ -444,7 +496,7 @@
         <div class="live-grid">
           <div>
             <div class="chart-wrap"><canvas class="chart tall" id="hero-depth" role="img"
-              aria-label="Depth terrain: each bar is a BTC price level, bar height is resting order size; green bids on the left, purple asks on the right"></canvas></div>
+              aria-label="Depth terrain: each bar is a BTC price level, bar height is resting order size; green bids on the left, rose asks on the right"></canvas></div>
             <div class="depth-readout" id="hero-readout">Every bar is a price level — its height is the size resting there. Hover to inspect.</div>
             <div class="balance-bar" id="hero-balance" aria-label="Bid ask balance">
               <div class="bb-bids" style="width:50%">Bids —%</div>
@@ -469,10 +521,10 @@
     </div>
 
     <section id="tools"><div class="wrap">
-      <span class="pill">The toolkit</span>
-      <h2>Every tool a trader actually opens</h2>
+      <div class="sec-head"><span class="pill">The toolkit</span>
+      <h2>Every tool a trader <span class="ow">actually opens</span></h2>
       <p class="lead">Screeners to find the move, order flow to see who is behind it, and levels to know where it should stop.
-        Three tools need no account; the rest unlock free with a partner-exchange UID.</p>
+        Three tools need no account; the rest unlock free with a partner-exchange UID.</p></div>
       <div class="filter-tabs" id="tool-filters" role="tablist" aria-label="Filter tools by category">
         ${["All tools", "Order flow & volume", "Screeners", "Levels", "Signals", "Risk"]
           .map((c, i) => {
@@ -495,13 +547,14 @@
         <div class="card step rv"><div class="num">2</div><h3>Copy your UID</h3>
           <p>Your UID sits in your ${esc(CFG.partnerName)} profile. It is a public account number, not a password.</p></div>
         <div class="card step rv"><div class="num">3</div><h3>Unlock the terminal</h3>
-          <p>Enter the UID at signup and every tool opens — checked in seconds, free.</p></div>
+          <p>Enter the UID at signup and every tool opens — free, in under a minute.</p></div>
       </div>
-      <p style="margin:20px 0 12px;display:flex;gap:12px;flex-wrap:wrap">
-        <button class="btn" id="partner-unlock">Unlock with UID</button>
+      <p class="partner-cta">
+        <a class="btn" href="${esc(CFG.partnerUrl || "#partner")}" ${/^https?:/.test(CFG.partnerUrl || "") ? 'target="_blank" rel="noopener"' : ""}>Open ${esc(CFG.partnerName)} account</a>
+        <button class="btn ghost" id="partner-unlock">Unlock with UID</button>
         <a class="btn ghost" href="#/tool/sector-screener">Or start with a free tool</a></p>
       <p class="small muted">${esc(CFG.shortName)} never asks for your exchange password, API keys or funds — only your UID.
-        ${CFG.partnerIsPlaceholder ? "Partner name, referral link and code are placeholders in the site config until the referral program is finalized; UID verification is not active yet, and demo unlock is available in the signup dialog." : ""}</p>
+        Enter code <b>${esc(CFG.referralCode)}</b> when you register so your account is attached to ${esc(CFG.shortName)}.</p>
     </div></div></section>
 
     <section id="order-flow"><div class="wrap"><div class="feature-split"><div>
@@ -533,8 +586,8 @@
     </div></section>
 
     <section id="how"><div class="wrap">
-      <span class="pill">How it works</span><h2>Four questions, asked in order</h2>
-      <p class="lead">A setup earns attention only when it survives every step — and every step reads the same live data.</p>
+      <div class="sec-head"><span class="pill">How it works</span><h2>Four questions, <span class="ow">asked in order</span></h2>
+      <p class="lead">A setup earns attention only when it survives every step — and every step reads the same live data.</p></div>
       <div class="how-grid">
         <div class="how-step rv"><span class="num">01</span><h3>Screen</h3>
           <p>Four screeners cut hundreds of pairs down to the few actually moving.</p>
@@ -576,13 +629,13 @@
     </div></section>
 
     <section id="verification"><div class="wrap">
-      <span class="pill">Verified, not vibes</span>
-      <h2>Numbers checked against raw exchange data</h2>
+      <div class="sec-head"><span class="pill">Verified, not vibes</span>
+      <h2>Numbers checked against <span class="ow">raw exchange data</span></h2>
       <p class="lead">An indicator that is slightly off is worse than none at all. So the method is boring on purpose:
         published formulas, automated tests over the indicator maths, live-versus-closed reads labeled where repainting
-        would mislead, and every approximation disclosed inside its own tool guide instead of dressed up.</p>
+        would mislead, and every approximation disclosed inside its own tool guide instead of dressed up.</p></div>
       <div class="verify-grid">
-        <div class="card verify-card rv"><b class="count" data-count="313">313</b><b class="big">Automated tests</b>
+        <div class="card verify-card rv"><b class="count" data-count="320">320</b><b class="big">Automated tests</b>
           <p>Indicator, chart-geometry, sector and data-layer suites run against the shipped code — known-answer fixtures, not snapshots of our own output.</p></div>
         <div class="card verify-card rv" style="--d:1"><b class="count" data-count="14">14</b><b class="big">Timeframes</b>
           <p>1m to monthly, live and closed-candle reads distinguished wherever repainting would mislead.</p></div>
@@ -602,7 +655,7 @@
           <p>Every number traces to a public exchange endpoint shown in the tool. No keys, no custody, no order placement.</p></div>
       </div>
       <p class="small muted" style="margin-top:16px">Method: conventional EMA seeding · live and closed-candle reads distinguished where shown ·
-        no repainting marks presented as history · demo data always labeled as demo.</p>
+        no repainting marks presented as history · simulated data always labeled as simulated.</p>
     </div></section>
 
     <section><div class="wrap">
@@ -631,7 +684,7 @@
     </div></section>
 
     <section><div class="wrap">
-      <span class="pill">Why one terminal</span><h2>Stop trading with eight tabs open</h2>
+      <div class="sec-head"><span class="pill">Why one terminal</span><h2>Stop trading with <span class="ow">eight tabs open</span></h2></div>
       <div class="cols compare">
         <div class="panel rv"><h3>The usual setup</h3><ul>
           <li>A screener in one tab, an order book in another, charts in a third</li>
@@ -647,17 +700,25 @@
     </div></section>
 
     <section id="community"><div class="wrap">
-      <span class="pill">Community</span><h2>Built in the open, corrected in public</h2>
+      <div class="sec-head"><span class="pill">Community</span><h2>Built in the open, <span class="ow">corrected in public</span></h2>
       <p class="lead">FFT is built by one trader-developer and improved from user reports:
         every formula is published in its guide, every approximation is labeled in its tool,
         and verified errors are fixed and recorded on the corrections page.</p>
+      <div class="comm-chips" style="justify-content:center">
+        <span class="comm-chip"><b>17</b> tools in one terminal</span>
+        <span class="comm-chip"><b>14</b> plain-English guides</span>
+        <span class="comm-chip"><b>${venues()}</b> venues in the depth ladder</span>
+        <span class="comm-chip"><b>3</b> tools free, no signup</span>
+        <span class="comm-chip">Corrections published, not buried</span>
+      </div></div>
       <div class="cols">
         <div class="panel rv"><h3 style="font-size:20px;margin-bottom:8px">Faizan Faisal — builder</h3>
           <p class="muted" style="line-height:1.75">I built the terminal I wanted open while trading:
           screeners to find the move, order flow to see who is behind it, levels to know where it
           should stop, and sizing so one loss stays one planned loss. If a number here is wrong,
           I want the report with the raw data — that is how it gets fixed.</p>
-          <p style="margin-top:16px"><a class="btn ghost small" href="#/about">About FFT</a>
+          <p style="margin-top:16px"><a class="btn small" href="#/signup">Join free — unlock all 17 tools</a>
+          <a class="btn ghost small" href="#/about">About FFT</a>
           <a class="btn ghost small" href="#/corrections">Corrections policy</a></p></div>
         <div class="panel rv" style="--d:1"><h3 style="font-size:20px;margin-bottom:8px">Start where it is free</h3>
           <p class="muted" style="line-height:1.75">Three tools need no account at all. Run the
@@ -669,10 +730,10 @@
     </div></section>
 
     <section id="guides"><div class="wrap">
-      <span class="pill">Guides</span><h2>Learn to read the market, tested on real data</h2>
+      <div class="sec-head"><span class="pill">Guides</span><h2>Learn to read the market, <span class="ow">tested on real data</span></h2>
       <p class="lead">Plain-English guides that ship inside the tools they explain — footprints, order flow, Market Profile,
         funding and sizing — each with what to look at first and where the method breaks.
-        <a href="#/guides">All 14 guides →</a></p>
+        <a href="#/guides">All 14 guides →</a></p></div>
       <div class="grid guides-grid">
         ${[["How to read a footprint chart", "Bid × ask at every price: absorption, stacked imbalances, and why green means buying and purple means selling.", "footprint-chart", "8 min read"],
            ["Order flow, delta & absorption", "CVD, bar stats and whale prints — telling aggressive flow from resting size.", "order-flow-delta-absorption", "7 min read"],
@@ -687,12 +748,12 @@
     </div></section>
 
     <section id="faq"><div class="wrap faq">
-      <span class="pill">FAQ</span><h2>Questions traders ask first</h2><div style="height:14px"></div>
+      <div class="sec-head"><span class="pill">FAQ</span><h2>Questions traders <span class="ow">ask first</span></h2></div><div style="height:14px"></div>
       ${[
         [`What is ${CFG.name}?`, "A browser-based crypto trading terminal with 17 tools: order flow, an advanced footprint chart, volume profile, TPO, sector / RSI / futures / trend screeners, confluence zones, anchored VWAP, Fibonacci levels, a coin report, a confluence dashboard, structured trade ideas, RSI and Cipher B checkers, and a position size calculator. Nothing to install."],
         ["Is it free?", `Yes. The Sector Screener, Confluence Dashboard and Position Size Calculator open with no signup. The other 14 tools need a free account via our ${CFG.partnerName} referral (code ${CFG.referralCode}) and your UID. No paid plan, no card, no trial.`],
         ["What is crypto order flow, and what does the tool show?", "Order flow separates aggressive market orders from resting limit orders. The Order Flow tool shows cumulative volume delta (CVD), bar stats per candle, session volume profiles, whale-sized prints, liquidations, funding, open interest and a depth ladder aggregated across venues — who is pushing, and where size is waiting."],
-        ["Which exchanges does the data come from?", `The aggregated depth ladder queries ${venues()} venues (${(CFG.depthVenues || []).join(", ")}) from your browser and shows which ones answered; candles and screeners use public Binance/OKX-style endpoints with automatic fallback. Venues that are region-blocked or offline are shown as unavailable rather than silently faked, and if no live feed is reachable the tools show clearly-labeled demo data.`],
+        ["Which exchanges does the data come from?", `The aggregated depth ladder queries ${venues()} venues (${(CFG.depthVenues || []).join(", ")}) from your browser and shows which ones answered; candles and screeners use public Binance/OKX-style endpoints with automatic fallback. Venues that are region-blocked or offline are shown as unavailable rather than silently faked, and if no live feed is reachable the tools show clearly-labeled simulated data.`],
         ["How accurate are the numbers?", "The method: standard published formulas, automated tests over the indicator maths, live-versus-closed reads labeled where repainting would mislead, and approximations disclosed inside each tool's guide. Where a browser-only calculation simplifies, the tool says so instead of presenting it as exact."],
         ["Does it place trades or need API keys?", "No. Every tool reads public market data only. Nothing places orders, nothing connects to your exchange account, and signup asks only for a UID — never a password, API key or funds."],
         ["What is a TPO chart?", "A TPO (Market Profile) chart prints a letter for each 30-minute period at every price traded. The fat middle is where the market accepted price; the point of control, value area, initial balance and day type describe whether the session is balancing or trending."],
@@ -761,8 +822,20 @@
     Math.abs(n) >= 1e9 ? "$" + (n / 1e9).toFixed(2) + "B" :
     Math.abs(n) >= 1e6 ? "$" + (n / 1e6).toFixed(1) + "M" :
     "$" + Math.round(n).toLocaleString("en-US");
-  const fmtQty = n => n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) : n.toFixed(2);
+  const fmtQty = n => n >= 1000 ? Math.round(n).toLocaleString("en-US") : n >= 100 ? n.toFixed(1) : n >= 0.001 ? n.toFixed(3) : n.toFixed(5);
 
+  const snapshotPrice = sym => {
+    try {
+      const snap = JSON.parse(localStorage.getItem("fft_snapshot") || "null");
+      if (snap && snap.sym === sym && snap.price > 0 &&
+          Date.now() - snap.ts < 864e5) return snap.price;
+    } catch (e) {}
+    return 0;
+  };
+  const saveSnapshot = (sym, price) => {
+    try { localStorage.setItem("fft_snapshot",
+      JSON.stringify({ sym, price, ts: Date.now() })); } catch (e) {}
+  };
   function demoDepth(base) {
     /* Coherent labeled demo book (only when no live venue answers):
        deterministic shape, no fake per-refresh jitter. */
@@ -800,6 +873,7 @@
         hero.asks = cleanSide(feed.asks, false);
         hero.demo = !!feed.demo;
         hero.stale = !!feed.stale;
+        hero.ageMs = +feed.ageMs || 0;
         hero.venue = feed.venue || "";
         hero.last = +feed.lastPrice || (hero.bids[0][0] + hero.asks[0][0]) / 2;
         hero.change = isFinite(+feed.priceChangePercent) ? +feed.priceChangePercent : hero.change;
@@ -822,16 +896,19 @@
           hero.venue = (depth && depth.source) || "";
           hero.last = last || (bids[0][0] + asks[0][0]) / 2;
         } else if (!hero.bids.length) {
-          const base = last || hero.last || (A.BASE && A.BASE[sym]) || 97400;
+          const base = last || hero.last || snapshotPrice(sym) ||
+            (A.BASE && A.BASE[sym]) || 46850;
           const d = demoDepth(base);
           hero.bids = d.bids; hero.asks = d.asks; hero.demo = true; hero.last = base;
         }
         hero.change = ticker && isFinite(+ticker.priceChangePercent) ? +ticker.priceChangePercent : hero.change;
       }
     } catch (e) {
-      if (!hero.bids.length) { const d = demoDepth(hero.last || 97400); hero.bids = d.bids; hero.asks = d.asks; hero.demo = true; }
+      if (!hero.bids.length) { const d = demoDepth(hero.last || snapshotPrice(CFG.defaultSymbol || "BTCUSDT") || 46850); hero.bids = d.bids; hero.asks = d.asks; hero.demo = true; }
     } finally {
       hero.busy = false;
+      if (!hero.demo && hero.last > 0)
+        saveSnapshot(CFG.defaultSymbol || "BTCUSDT", hero.last);
       const cv2 = $("hero-depth"); if (cv2 && cv2._markDirty) cv2._markDirty();
       updateHeroKpis(); renderLadder(); maybeTicker();
     }
@@ -872,14 +949,16 @@
     if (chipD) chipD.textContent = bidPct + "% bids";
     if (chipOi) chipOi.textContent = fmtUsd(hero.oi);
     const mode = $("hero-mode"), dot = $("hero-live-dot"), demo = $("hero-demo"), venue = $("hero-venue");
-    if (mode) { mode.textContent = hero.demo ? "Demo depth" : hero.stale ? "Live · reconnecting" : "Live";
+    if (mode) { mode.textContent = hero.demo ? "Simulated depth"
+      : hero.stale ? "Stale · " + Math.max(1, Math.round((hero.ageMs || 0) / 1000)) + "s old · reconnecting"
+      : "Live";
       mode.className = "pill " + (hero.demo ? "gated" : "free"); }
     if (dot) dot.className = "live-dot" + (hero.demo ? " demo" : "");
     if (venue) venue.textContent = hero.demo
-      ? "demo depth · live feed unreachable from this browser"
+      ? "simulated depth · live feed unreachable from this browser"
       : `${hero.venue ? hero.venue + " · " : ""}public API · refreshes every 2.5s`;
     if (demo) demo.textContent = hero.demo
-      ? "Live feed unreachable from this browser, so this is coherent demo depth — labeled, never passed off as live."
+      ? "Live feed unreachable from this browser, so this is a coherent simulated book at the last known price level — labeled, never passed off as live."
       : "";
   }
   function renderLadder() {
@@ -911,8 +990,13 @@
     const key = rows.map(t => t.symbol).join(",");
     if (el.dataset.key !== key) {
       el.dataset.key = key;
-      const item = t => `<span class="tk" data-sym="${esc(t.symbol)}"><b>${esc(String(t.symbol).replace(/USDT$/, ""))}</b>` +
-        `<span class="tk-px">—</span><span class="tk-ch"></span></span>`;
+      const TK_COLORS = { BTC: "#f7931a", ETH: "#627eea", SOL: "#14f195",
+        BNB: "#f0b90b", XRP: "#25a4e8", DOGE: "#c2a633", ADA: "#3468d1",
+        LINK: "#2a5ada", AVAX: "#e84142", SUI: "#4da2ff" };
+      const item = t => { const base = String(t.symbol).replace(/USDT$/, "");
+        return `<span class="tk" data-sym="${esc(t.symbol)}">` +
+        `<span class="tk-ic" style="--ic:${TK_COLORS[base] || "#ffb17a"}" aria-hidden="true">${esc(base[0] || "?")}</span>` +
+        `<b>${esc(base)}</b><span class="tk-px">—</span><span class="tk-ch"></span></span>`; };
       const html = rows.map(item).join("");
       el.innerHTML = html + html; /* duplicated for the marquee loop; nodes persist */
     }
@@ -922,11 +1006,15 @@
       const t = bySym[node.dataset.sym]; if (!t) return;
       const ch = +t.priceChangePercent;
       const px = node.querySelector(".tk-px"), chEl = node.querySelector(".tk-ch");
-      const pxTxt = fmtPx(+t.lastPrice);
+      /* One shared snapshot: the BTC ticker row shows the hero panel's
+         price, not a second fetch's slightly different one. */
+      const shown = node.dataset.sym === (CFG.defaultSymbol || "BTCUSDT") &&
+        hero.last > 0 && !hero.demo ? hero.last : +t.lastPrice;
+      const pxTxt = "$" + fmtPx(shown);
       if (px.textContent !== pxTxt) {
         const prev = parseFloat(px.dataset.v || "0");
-        px.textContent = pxTxt; px.dataset.v = t.lastPrice;
-        if (prev && prev !== +t.lastPrice) flash(px, +t.lastPrice - prev);
+        px.textContent = pxTxt; px.dataset.v = shown;
+        if (prev && prev !== shown) flash(px, shown - prev);
       }
       chEl.textContent = isFinite(ch) ? pct(ch) : "";
       chEl.className = "tk-ch " + (ch >= 0 ? "pos" : "neg");
@@ -1011,7 +1099,7 @@
       if (note) note.textContent = inc.length && !inc.includes("demo")
         ? `Merged from ${inc.join(", ")}${stale.length ? " · holding last book for " + stale.join(", ") : ""} — the same ladder the Order Flow tool trades from.`
         : inc.includes("demo")
-          ? "Live venues unreachable from this browser — showing labeled demo depth, same ladder the Order Flow tool uses."
+          ? "Live venues unreachable from this browser — showing labeled simulated depth, same ladder the Order Flow tool uses."
         : "Same aggregated ladder the Order Flow tool trades from.";
       if (clk) clk.textContent = clock();
     };
@@ -1152,9 +1240,9 @@
       const bw = Math.max(1.5, slot - 1.6);
       const dx = Math.min(5, slot * 0.45), dy = 5;
       const buy = r.side === "bid";
-      const front = buy ? "rgba(34,197,94,.82)" : "rgba(168,85,247,.82)";
-      const top = buy ? "rgba(134,239,172,.95)" : "rgba(192,132,252,.95)";
-      const side = buy ? "rgba(21,128,61,.85)" : "rgba(110,50,180,.85)";
+      const front = buy ? "rgba(34,197,94,.82)" : "rgba(244,63,94,.82)";
+      const top = buy ? "rgba(134,239,172,.95)" : "rgba(253,164,175,.95)";
+      const side = buy ? "rgba(21,128,61,.85)" : "rgba(159,18,57,.85)";
       ctx.fillStyle = side; /* side face */
       ctx.beginPath(); ctx.moveTo(x + bw, y); ctx.lineTo(x + bw + dx, y - dy);
       ctx.lineTo(x + bw + dx, plot.y + plot.h - dy); ctx.lineTo(x + bw, plot.y + plot.h);
@@ -1239,9 +1327,9 @@
         let cum = 0;
         for (const x of rows)
           if (x.side === r.side && (r.side === "bid" ? x.p >= r.p : x.p <= r.p)) cum += x.q;
-        read.innerHTML = `<b class="${r.side === "bid" ? "pos" : "sell"}">${r.side === "bid" ? "Bid" : "Ask"}</b> ` +
+        read.innerHTML = `<b class="${r.side === "bid" ? "pos" : "neg"}">${r.side === "bid" ? "Bid" : "Ask"}</b> ` +
           `at <b>${fmtPx(r.p)}</b> · resting <b>${fmtQty(r.q)} BTC</b> · cumulative to here <b>${fmtQty(cum)} BTC</b>` +
-          (hero.demo ? " · demo depth" : " · live");
+          (hero.demo ? " · simulated depth" : " · live");
       }
     };
     const queueInspect = clientX => {
@@ -1313,9 +1401,11 @@
         ? `Yes — the ${tool.name} opens with no signup. The other tools unlock free with a ${CFG.partnerName} referral account (code ${CFG.referralCode}) and your UID.`
         : `Yes — the ${tool.name} is part of the free account: open ${CFG.partnerName} through our referral (code ${CFG.referralCode}), enter your UID at signup, and all 17 tools unlock. No paid plan, no card.`],
       ["What if an exchange is blocked in my region?",
-       "Tools try public endpoints from your browser with automatic fallback. A venue that is region-blocked shows as unavailable instead of being faked, and if no live feed is reachable you get clearly-labeled demo data with identical tool logic."]
+       "Tools try public endpoints from your browser with automatic fallback. A venue that is region-blocked shows as unavailable instead of being faked, and if no live feed is reachable you get clearly-labeled simulated data with identical tool logic."]
     ]);
     const related = relatedTools(tool);
+    const shellBar = { "sector-screener": "none", "position-size": "none",
+      "confluence-dashboard": "refresh" }[tool.id] || "full";
     view.innerHTML = `<div class="wrap tool-head${tool.id === "position-size" ? " tool-narrow" : ""}">
       <a href="#tools" class="crumb">← All tools</a>
       <div class="tool-title-row">
@@ -1325,14 +1415,13 @@
         ${(tool.tags || []).map(x => `<span class="tag">${esc(x)}</span>`).join("")}
       </div>
       <p class="tool-lead">${esc(tool.headline || tool.desc || "")}</p>
-      <div class="stat-strip">${toolStats(tool).map(s =>
-        `<div class="stat"><b>${esc(s.v)}</b><span>${esc(s.l)}</span></div>`).join("")}</div>
-      <div class="controls">
-        ${tool.noSymbol ? "" : `<label for="ctl-symbol">Symbol</label><input type="text" id="ctl-symbol" list="ctl-symbol-list" value="${esc(CFG.defaultSymbol || "BTCUSDT")}" placeholder="Search symbol…" autocomplete="off" spellcheck="false" aria-label="Symbol (search any USDT perpetual)"><datalist id="ctl-symbol-list">${symbolOpts}</datalist>`}
-        ${tool.noTf ? "" : `<label for="ctl-tf">Timeframe</label><select id="ctl-tf">${tfOpts}</select>`}
+      ${shellBar === "none" ? "" : `<div class="controls">
+        ${shellBar === "full" && !tool.noSymbol ? `<label for="ctl-symbol">Symbol</label><input type="text" id="ctl-symbol" list="ctl-symbol-list" value="${esc(CFG.defaultSymbol || "BTCUSDT")}" placeholder="Search symbol…" autocomplete="off" spellcheck="false" aria-label="Symbol (search any USDT perpetual)"><datalist id="ctl-symbol-list">${symbolOpts}</datalist>` : ""}
+        ${shellBar === "full" && !tool.noTf ? `<label for="ctl-tf">Timeframe</label><select id="ctl-tf">${tfOpts}</select>` : ""}
         <button class="btn small ghost" id="ctl-refresh">Refresh</button>
         <span class="small muted" id="ctl-updated"></span>
-      </div>
+      </div>`}
+      <div id="tool-stale"></div>
       <div class="lockwrap panel" id="tool-panel">
         <div id="tool-body"><div class="skel-stack" aria-label="Loading ${esc(tool.name)}">
           <div class="skel" style="height:54px"></div>
@@ -1364,8 +1453,8 @@
       <div class="callout" style="max-width:880px"><b>How this tool is verified</b>
         <p>Published formulas, automated tests over the shipped maths, live-versus-closed
         reads labeled where repainting would mislead, and approximations disclosed in the
-        guide above. Aggregated depth shows which venues answered; demo data is always
-        labeled demo. <a href="#verification">Method in full →</a></p></div>
+        guide above. Aggregated depth shows which venues answered; simulated data is always
+        labeled as simulated. <a href="#verification">Method in full →</a></p></div>
 
       <section style="padding-top:30px"><span class="pill">Pairs well with</span>
         <h2 style="font-size:clamp(24px,3vw,32px)">Related tools</h2>
@@ -1390,7 +1479,14 @@
           .map(s => `<option value="${esc(s)}"></option>`).join("");
       }).catch(() => {});
     }
-    let hasRendered = false;
+    let hasRendered = false, lastGoodAt = 0;
+    const staleBox = () => $("tool-stale");
+    const showStale = ageMs => {
+      const box = staleBox(); if (!box) return;
+      const age = ageMs < 90e3 ? Math.max(1, Math.round(ageMs / 1000)) + "s"
+        : Math.round(ageMs / 60e3) + " min";
+      box.innerHTML = `<span class="stale-badge">Stale data · last good ${age} ago · reconnecting</span>`;
+    };
     const run = async () => {
       const symEl = $("ctl-symbol");
       const picked = symEl ? normSymbol(symEl.value) : null;
@@ -1403,14 +1499,42 @@
       if (hasRendered) body.setAttribute("aria-busy", "true");
       try {
         await tool.render(body, { symbol, tf });
-        hasRendered = true;
+        hasRendered = true; lastGoodAt = Date.now();
         const u = $("ctl-updated");
         if (u) u.textContent = "Updated " + new Date().toLocaleTimeString() +
-          (A.isDemo && A.isDemo() ? " · demo data (live feed unreachable)" : " · live public data");
+          (A.isDemo && A.isDemo() ? " · simulated data (live feed unreachable)" : " · live public data");
+        const si = A.staleInfo ? A.staleInfo() : null;
+        if (si && Date.now() - si.at < 120e3 && !(A.isDemo && A.isDemo()))
+          showStale(si.ageMs);
+        else if (staleBox()) staleBox().innerHTML = "";
+        /* Free tools: cache last good render so an outage on the next
+           visit shows real (stale-badged) data, not a blank/error. */
+        if (tool.free) {
+          try {
+            const html = body.innerHTML;
+            if (html.length < 400000)
+              localStorage.setItem("fft_toolcache_" + tool.id,
+                JSON.stringify({ ts: Date.now(), html }));
+          } catch (e2) {}
+        }
       } catch (e) {
-        if (!hasRendered)
-          body.innerHTML = `<div class="banner show">Something failed while loading this tool (${esc(e.message || e)}). Check your connection and try again.
-            <p style="margin-top:12px"><button class="btn small" id="tool-retry">Retry</button></p></div>`;
+        if (!hasRendered) {
+          let restored = false;
+          if (tool.free) {
+            try {
+              const rec = JSON.parse(localStorage.getItem(
+                "fft_toolcache_" + tool.id) || "null");
+              if (rec && rec.html && Date.now() - rec.ts < 864e5) {
+                body.innerHTML = rec.html;
+                showStale(Date.now() - rec.ts);
+                restored = true; hasRendered = true;
+              }
+            } catch (e2) {}
+          }
+          if (!restored)
+            body.innerHTML = `<div class="banner show">Something failed while loading this tool (${esc(e.message || e)}). Check your connection and try again.
+              <p style="margin-top:12px"><button class="btn small" id="tool-retry">Retry</button></p></div>`;
+        } else if (lastGoodAt) showStale(Date.now() - lastGoodAt);
         const retry = $("tool-retry");
         if (retry) retry.onclick = run;
         const u = $("ctl-updated");
@@ -1419,7 +1543,7 @@
         body.removeAttribute("aria-busy");
       }
     };
-    $("ctl-refresh").onclick = run;
+    const refreshBtn = $("ctl-refresh"); if (refreshBtn) refreshBtn.onclick = run;
     const tfEl = $("ctl-tf");
     if (tfEl) tfEl.onchange = run;
     const symInput = $("ctl-symbol");
@@ -1463,7 +1587,7 @@
         ? `Yes — the ${tool.name} opens with no signup. The other tools unlock free with a ${CFG.partnerName} referral account (code ${CFG.referralCode}) and your UID.`
         : `Yes — the ${tool.name} is part of the free account: open ${CFG.partnerName} through our referral (code ${CFG.referralCode}), enter your UID at signup, and all 17 tools unlock. No paid plan, no card.`],
       ["What if an exchange is blocked in my region?",
-       "Tools try public endpoints from your browser with automatic fallback. A venue that is region-blocked shows as unavailable instead of being faked, and if no live feed is reachable you get clearly-labeled demo data with identical tool logic."]
+       "Tools try public endpoints from your browser with automatic fallback. A venue that is region-blocked shows as unavailable instead of being faked, and if no live feed is reachable you get clearly-labeled simulated data with identical tool logic."]
     ]);
     const canOpen = tool.free || unlocked();
     const words = tool.name.split(" ");
@@ -1491,15 +1615,17 @@
           </div>
         </div>
         <div class="preview-panel" aria-label="${esc(tool.name)} preview">
-          <div class="mini-head"><b>${esc(tool.name)} — preview</b>
-            <span>${tool.free ? "Live in the app" : "Unlocks free"}</span></div>
-          <canvas data-preview-art="${esc(tool.id)}" role="img"
-            aria-label="Stylized preview of the ${esc(tool.name)} read"></canvas>
+          <div class="mini-head"><b>${esc(tool.name)} — live preview</b>
+            <span class="preview-status" id="preview-status">Connecting to live feed…</span></div>
+          <div class="preview-skel skel" id="preview-skel" aria-hidden="true"></div>
+          <canvas data-preview-art="${esc(tool.id)}" role="img" hidden
+            aria-label="Live preview of the ${esc(tool.name)} read from public market data"></canvas>
           <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:14px">
             ${(tool.tags || []).map(x => `<span class="tag">${esc(x)}</span>`).join("")}
           </div>
           <p class="small muted" style="margin-top:12px;line-height:1.65">${esc(tool.desc || "")}
-            Preview is illustrative; the app reads live public data and labels demo data when a feed is unreachable.</p>
+            The preview reads the same public feed as the tool; if that feed is unreachable
+            from your browser it is labeled simulated, never passed off as live.</p>
         </div>
       </div>
 
@@ -1538,64 +1664,303 @@
           <a class="btn ghost" href="#/guides">Read the guides</a></p>
       </section>
       <div style="height:40px"></div></div>`;
-    drawPreviewArt();
+    livePreview(tool.id);
     initReveal(view);
     window.scrollTo(0, 0);
   }
-  /* Illustrative preview art per tool family (candles / profile / ladder /
-     wave) — correct shape for the tool, never passed off as live data. */
-  function drawPreviewArt() {
-    document.querySelectorAll("canvas[data-preview-art]").forEach(cv => {
-      const id = cv.getAttribute("data-preview-art");
-      const w = cv.clientWidth || 520, h = 240;
-      const dpr = Math.min(devicePixelRatio || 1, 2);
-      cv.width = w * dpr; cv.height = h * dpr;
-      const ctx = cv.getContext("2d");
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      let seed = 4242 + id.length * 977;
-      const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-      ctx.strokeStyle = "rgba(255,255,255,.08)";
-      for (let i = 1; i < 5; i++) { ctx.beginPath(); ctx.moveTo(0, h * i / 5); ctx.lineTo(w, h * i / 5); ctx.stroke(); }
-      if (["volume-profile", "tpo", "anchored-vwap", "confluence-zones"].includes(id)) {
-        const bins = 22, bh = (h - 30) / bins, poc = 9;
-        for (let i = 0; i < bins; i++) {
-          const v = Math.exp(-Math.pow(i - poc, 2) / 18) * (0.75 + rnd() * 0.4);
-          ctx.fillStyle = i === poc ? "#ff7a1a" : (i > 5 && i < 14 ? "rgba(19,194,194,.8)" : "rgba(255,255,255,.18)");
-          ctx.fillRect(70, 12 + i * bh, (w - 170) * v, Math.max(2, bh - 2));
-          if (i === poc) { ctx.fillStyle = "#ffb17a"; ctx.font = '11px "JetBrains Mono",monospace';
-            ctx.fillText("POC", 78 + (w - 170) * v, 12 + i * bh + bh - 2); }
-        }
-      } else if (["order-flow", "footprint", "futures-screener", "sector-screener",
-                  "trend-screener", "rsi-screener"].includes(id)) {
-        const rows = 12, rh = (h - 24) / rows;
-        for (let i = 0; i < rows; i++) {
-          const ask = i < 6, v = 0.25 + rnd() * 0.7;
-          ctx.fillStyle = ask ? "rgba(244,63,94,.35)" : "rgba(34,197,94,.35)";
-          ctx.fillRect(w * 0.45, 12 + i * rh, (w * 0.5) * v, rh - 3);
-          ctx.fillStyle = ask ? "#fda4af" : "#86efac";
-          ctx.font = '11px "JetBrains Mono",monospace'; ctx.textAlign = "right";
-          ctx.fillText((97400 + (6 - i) * 14).toLocaleString("en-US"), w * 0.42, 12 + i * rh + rh - 6);
-          ctx.textAlign = "left";
-        }
+  /* Live feature previews (v4.3): every preview reads the same public
+     feed layer as the tools (heroFeed / klines / tickerStrip /
+     allTickers24 / confluence) and draws the shape that tool actually
+     shows — ladder for order flow, bid×ask rows for footprint, sector
+     bars for the screener, WaveTrend for Cipher B, verdict for
+     signals/report/dashboard. Connecting shows a skeleton; an
+     unreachable feed is labeled simulated with prices at the shared
+     snapshot level, never a stale mock. */
+  const PREVIEW_MAJORS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT",
+    "XRPUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT"];
+  async function previewFetch(id) {
+    const sym = CFG.defaultSymbol || "BTCUSDT";
+    const IND = window.FFT_IND || {};
+    if (id === "order-flow") {
+      const feed = A.heroFeed ? await A.heroFeed(sym) : null;
+      if (!feed || !feed.bids || feed.bids.length < 6) throw new Error("no depth");
+      return { kind: "ladder", demo: !!feed.demo, last: +feed.lastPrice,
+        bids: cleanSide(feed.bids, true).slice(0, 7),
+        asks: cleanSide(feed.asks, false).slice(0, 7) };
+    }
+    if (id === "sector-screener") {
+      const all = A.allTickers24 ? await A.allTickers24() : [];
+      const by = {}; (all || []).forEach(t => { by[t.symbol] = +t.priceChangePercent; });
+      const rows = (window.FFT_SECTORS || []).map(sec => {
+        const vals = (sec.coins || []).map(c => by[c.s + "USDT"]).filter(isFinite)
+          .sort((a, b) => a - b);
+        return { name: sec.name, n: vals.length,
+          med: vals.length ? vals[Math.floor(vals.length / 2)] : null };
+      }).filter(r => r.med !== null && r.n >= 2)
+        .sort((a, b) => b.med - a.med);
+      if (rows.length < 4) throw new Error("no sectors");
+      return { kind: "sectors", demo: !!(A.isDemo && A.isDemo()),
+        rows: rows.slice(0, 4).concat(rows.slice(-4)) };
+    }
+    if (["rsi-screener", "futures-screener", "trend-screener"].includes(id)) {
+      const strip = A.tickerStrip ? await A.tickerStrip(PREVIEW_MAJORS) : null;
+      if (!strip || !strip.length) throw new Error("no strip");
+      return { kind: "majors", demo: !!strip.demo,
+        rows: strip.map(t => ({ sym: String(t.symbol).replace(/USDT$/, ""),
+          px: +t.lastPrice, ch: +t.priceChangePercent })) };
+    }
+    if (["confluence-dashboard", "coin-report", "signals"].includes(id)) {
+      if (!H.confluence) throw new Error("no confluence");
+      const [conf, candles] = await Promise.all([
+        H.confluence(sym, "futures"),
+        A.klines ? A.klines(sym, "1h", 80).catch(() => null) : null]);
+      let atr = null;
+      if (candles && candles.length > 20 && IND.atr) {
+        const a = IND.atr(candles, 14);
+        atr = IND.lastValue ? IND.lastValue(a) : a[a.length - 1];
+      }
+      return { kind: "verdict", demo: !!(A.isDemo && A.isDemo()),
+        score: conf.score, price: conf.price, atr: isFinite(atr) ? atr : null,
+        rows: conf.rows || [] };
+    }
+    if (id === "position-size") {
+      return { kind: "sizing", demo: false };
+    }
+    const tf = id === "footprint" || id === "volume-profile" || id === "tpo" ? "15m" : "1h";
+    const limit = id === "footprint" ? 48 : 160;
+    const candles = A.klines ? await A.klines(sym, tf, limit) : null;
+    if (!candles || candles.length < 20) throw new Error("no candles");
+    return { kind: "candles", demo: !!(A.isDemo && A.isDemo()), candles, tf };
+  }
+  function drawPreview(cv, id, d) {
+    const w = cv.clientWidth || 520, h = 240;
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = '11px "JetBrains Mono",monospace';
+    const GREEN = "#22c55e", ROSE = "#f43f5e", PURPLE = "#a855f7",
+      TEAL = "#13c2c2", ORANGE = "#ff7a1a", GREY = "#9a9aa3", TXT = "#f1f1f0";
+    ctx.strokeStyle = "rgba(255,255,255,.07)";
+    for (let i = 1; i < 5; i++) { ctx.beginPath(); ctx.moveTo(0, h * i / 5); ctx.lineTo(w, h * i / 5); ctx.stroke(); }
+    const label = (t, x, y, color, align) => {
+      ctx.fillStyle = color || GREY; ctx.textAlign = align || "left";
+      ctx.fillText(t, x, y); ctx.textAlign = "left";
+    };
+    if (d.kind === "ladder") {
+      const rows = d.asks.slice().reverse().map(r => ({ p: r[0], q: r[1], ask: true }))
+        .concat(d.bids.map(r => ({ p: r[0], q: r[1], ask: false })));
+      const max = Math.max(...rows.map(r => Math.log1p(r.q)), 0.01);
+      const rh = (h - 16) / rows.length;
+      rows.forEach((r, i) => {
+        const y = 8 + i * rh;
+        ctx.fillStyle = r.ask ? "rgba(244,63,94,.30)" : "rgba(34,197,94,.30)";
+        ctx.fillRect(w * 0.42, y + 1, (w * 0.54) * Math.log1p(r.q) / max, rh - 3);
+        label(fmtPx(r.p), w * 0.40, y + rh - 5, r.ask ? "#fda4af" : "#86efac", "right");
+        label(fmtQty(r.q), w * 0.44, y + rh - 5, TXT);
+      });
+      label("BTCUSDT depth · size in BTC", 4, h - 2, GREY);
+      return;
+    }
+    if (d.kind === "sectors" || d.kind === "majors") {
+      const rows = d.kind === "sectors"
+        ? d.rows.map(r => ({ name: r.name, v: r.med, extra: r.n + " coins" }))
+        : d.rows.map(r => ({ name: r.sym, v: r.ch, extra: "$" + fmtPx(r.px) }));
+      const max = Math.max(...rows.map(r => Math.abs(r.v)), 0.1);
+      const rh = (h - 24) / rows.length, midX = w * 0.52;
+      ctx.strokeStyle = "rgba(255,255,255,.18)";
+      ctx.beginPath(); ctx.moveTo(midX, 6); ctx.lineTo(midX, h - 18); ctx.stroke();
+      rows.forEach((r, i) => {
+        const y = 8 + i * rh, bw = (w * 0.34) * Math.abs(r.v) / max;
+        ctx.fillStyle = r.v >= 0 ? "rgba(34,197,94,.75)" : "rgba(244,63,94,.75)";
+        ctx.fillRect(r.v >= 0 ? midX : midX - bw, y + 2, Math.max(2, bw), rh - 6);
+        label(r.name, w * 0.30, y + rh - 6, TXT, "right");
+        label(pct(r.v), r.v >= 0 ? midX + bw + 8 : midX - bw - 8, y + rh - 6,
+          r.v >= 0 ? "#86efac" : "#fda4af", r.v >= 0 ? "left" : "right");
+        label(r.extra, w - 4, y + rh - 6, GREY, "right");
+      });
+      label(d.kind === "sectors" ? "Sector median 24H change" : "Majors · 24H change", 4, h - 2, GREY);
+      return;
+    }
+    if (d.kind === "verdict") {
+      const score = d.score, price = d.price;
+      label("BTCUSDT", 6, 26, GREY);
+      ctx.font = '700 30px "JetBrains Mono",monospace';
+      label("$" + fmtPx(price), 6, 60, TXT);
+      ctx.font = '11px "JetBrains Mono",monospace';
+      label("Confluence " + score + " / 20", 6, 88, score >= 12 ? "#86efac" : score <= 8 ? "#fda4af" : "#fcd9a0");
+      const bw = (w - 12) / 20;
+      for (let i = 0; i < 20; i++) {
+        ctx.fillStyle = i < score ? (score >= 12 ? GREEN : score <= 8 ? ROSE : "#f59e0b")
+          : "rgba(255,255,255,.12)";
+        ctx.fillRect(6 + i * bw, 98, bw - 3, 14);
+      }
+      if (id === "signals" && d.atr) {
+        const long = score >= 10, dir = long ? 1 : -1;
+        const lines = [["Entry", price], ["Stop (1.5 ATR)", price - dir * 1.5 * d.atr],
+          ["Target 1 (2 ATR)", price + dir * 2 * d.atr], ["Target 2 (3.5 ATR)", price + dir * 3.5 * d.atr]];
+        lines.forEach((L, i) => {
+          const y = 140 + i * 24;
+          label(L[0], 6, y, GREY);
+          label("$" + fmtPx(L[1]), w * 0.55, y, i === 1 ? "#fda4af" : i > 1 ? "#86efac" : TXT);
+        });
+        label((long ? "Long lean" : "Short lean") + " · levels from live ATR, not a recommendation", 6, h - 2, GREY);
       } else {
-        ctx.strokeStyle = "#13c2c2"; ctx.lineWidth = 2.4; ctx.beginPath();
-        for (let x = 0; x <= w; x += 6) {
-          const y = h / 2 + Math.sin(x / 46) * 52 + Math.sin(x / 17) * 16;
-          x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-        }
-        ctx.stroke();
-        ctx.strokeStyle = "rgba(255,122,26,.8)"; ctx.beginPath();
-        for (let x = 0; x <= w; x += 6) {
-          const y = h / 2 + Math.sin(x / 46 + 0.7) * 40;
-          x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-        }
-        ctx.stroke();
-        [0.22, 0.55, 0.82].forEach((fx, i) => {
-          ctx.fillStyle = i % 2 ? "#f43f5e" : "#22c55e";
-          ctx.beginPath(); ctx.arc(w * fx, h / 2 + Math.sin(w * fx / 46) * 52, 6, 0, 7); ctx.fill();
+        (d.rows || []).slice(0, 5).forEach((r, i) => {
+          const y = 140 + i * 20;
+          label(String(r.tf).toUpperCase(), 6, y, GREY);
+          label(r.sub + " / 4", w * 0.3, y, r.sub >= 3 ? "#86efac" : r.sub <= 1 ? "#fda4af" : "#fcd9a0");
+          label("RSI " + (r.rsi === null || r.rsi === undefined ? "—" : r.rsi.toFixed(1)), w * 0.55, y, TXT);
         });
       }
+      return;
+    }
+    if (d.kind === "sizing") {
+      const rows = [["Portfolio", 5000, "$5,000"], ["Risk budget (1%)", 50, "$50"],
+        ["Position value (2% stop)", 2500, "$2,500"], ["Loss if stop hits", 50, "$50"]];
+      const max = 5000;
+      rows.forEach((r, i) => {
+        const y = 30 + i * 46;
+        label(r[0], 6, y, GREY);
+        ctx.fillStyle = i === 2 ? ORANGE : "rgba(19,194,194,.7)";
+        ctx.fillRect(6, y + 8, (w - 120) * Math.sqrt(r[1] / max), 16);
+        label(r[2], 12 + (w - 120) * Math.sqrt(r[1] / max), y + 21, TXT);
+      });
+      label("Worked example · position = portfolio × risk % ÷ stop %", 6, h - 2, GREY);
+      return;
+    }
+    /* candle-derived previews, per tool shape */
+    const candles = d.candles, IND = window.FFT_IND || {};
+    const closes = candles.map(c => c.close);
+    const last = closes[closes.length - 1];
+    if (id === "footprint") {
+      const rows = candles.slice(-10);
+      const rh = (h - 24) / rows.length;
+      const maxV = Math.max(...rows.map(c => c.volume || 0), 0.01);
+      rows.forEach((c, i) => {
+        const y = 8 + i * rh;
+        const buy = c.takerBuy !== null && c.takerBuy !== undefined
+          ? Math.min(c.volume || 0, c.takerBuy) : (c.volume || 0) / 2;
+        const sell = Math.max(0, (c.volume || 0) - buy);
+        const bw = (w * 0.5) / maxV;
+        ctx.fillStyle = "rgba(168,85,247,.8)";
+        ctx.fillRect(w * 0.44 - sell * bw, y + 2, Math.max(1, sell * bw), rh - 5);
+        ctx.fillStyle = "rgba(34,197,94,.8)";
+        ctx.fillRect(w * 0.44, y + 2, Math.max(1, buy * bw), rh - 5);
+        label(fmtPx(c.close), w * 0.40, y + rh - 6, TXT, "right");
+        label(fmtQty(buy) + " / " + fmtQty(sell), w - 4, y + rh - 6, GREY, "right");
+      });
+      label("Bid × ask per candle · green buying, purple selling", 4, h - 2, GREY);
+      return;
+    }
+    if (["volume-profile", "tpo", "confluence-zones"].includes(id)) {
+      const lo = Math.min(...candles.map(c => c.low)), hi = Math.max(...candles.map(c => c.high));
+      const bins = 22, vol = new Array(bins).fill(0);
+      candles.forEach(c => {
+        const i = Math.min(bins - 1, Math.max(0, Math.floor((c.close - lo) / (hi - lo || 1) * bins)));
+        vol[i] += c.volume || 0;
+      });
+      const poc = vol.indexOf(Math.max(...vol));
+      const max = Math.max(...vol) || 1, bh = (h - 26) / bins;
+      for (let i = 0; i < bins; i++) {
+        const y = 6 + (bins - 1 - i) * bh;
+        const bw2 = (w - 190) * Math.sqrt(vol[i] / max);
+        ctx.fillStyle = i === poc ? ORANGE : (Math.abs(i - poc) <= 4 ? "rgba(19,194,194,.8)" : "rgba(255,255,255,.20)");
+        ctx.fillRect(76, y + 1, Math.max(2, bw2), Math.max(2, bh - 2));
+        if (i % 7 === 0 || i === poc)
+          label(fmtPx(lo + (hi - lo) * i / bins), 70, y + bh - 2, i === poc ? "#ffb17a" : GREY, "right");
+        if (i === poc) label("POC", 84 + bw2, y + bh - 2, "#ffb17a");
+      }
+      label(id === "tpo" ? "Time-at-price shape from live candles" :
+        id === "confluence-zones" ? "Value shelves where zones stack" :
+        "Volume by price · POC in orange", 4, h - 2, GREY);
+      return;
+    }
+    if (id === "fibonacci") {
+      const hi = Math.max(...candles.map(c => c.high)), lo = Math.min(...candles.map(c => c.low));
+      const ratios = [0, 0.382, 0.5, 0.618, 0.65, 0.786, 1];
+      ratios.forEach((r, i) => {
+        const price = hi - (hi - lo) * r;
+        const y = 16 + (hi - price) / (hi - lo || 1) * (h - 44);
+        ctx.strokeStyle = r === 0.618 || r === 0.65 ? ORANGE : "rgba(255,255,255,.25)";
+        ctx.beginPath(); ctx.moveTo(76, y); ctx.lineTo(w - 90, y); ctx.stroke();
+        label((r * 100).toFixed(1) + "%", 70, y + 3, r === 0.618 ? "#ffb17a" : GREY, "right");
+        label("$" + fmtPx(price), w - 84, y + 3, TXT);
+        void i;
+      });
+      label("Golden pocket 61.8–65% on the live swing", 4, h - 2, GREY);
+      return;
+    }
+    /* wave previews: RSI checker, Cipher B, anchored VWAP */
+    let series = null, series2 = null, lo2 = 0, hi2 = 100, caption = "";
+    if (id === "cipher-b" && IND.cipherB) {
+      const cb = IND.cipherB(candles);
+      series = (cb.wt1 || []).filter(v => v !== null && isFinite(v));
+      series2 = (cb.wt2 || []).filter(v => v !== null && isFinite(v));
+      lo2 = -80; hi2 = 80; caption = "WaveTrend WT1/WT2 · dots beyond ±53";
+    } else if (id === "anchored-vwap") {
+      let pv = 0, vv = 0;
+      series = candles.map(c => { pv += ((c.high + c.low + c.close) / 3) * (c.volume || 0);
+        vv += c.volume || 0; return vv ? pv / vv : c.close; });
+      series2 = closes;
+      lo2 = Math.min(...series, ...closes); hi2 = Math.max(...series, ...closes);
+      caption = "Price vs anchored VWAP (session-to-date)";
+    } else if (IND.rsi) {
+      series = IND.rsi(closes, 14).filter(v => v !== null && isFinite(v));
+      caption = "RSI 14 · 1H live candles";
+    }
+    if (!series || series.length < 5) { label("Preview unavailable", 6, 30, GREY); return; }
+    const plot = { x: 44, y: 14, w: w - 60, h: h - 44 };
+    const X = i => plot.x + plot.w * i / (series.length - 1);
+    const Y = v => plot.y + plot.h - (v - lo2) / (hi2 - lo2 || 1) * plot.h;
+    [lo2 + (hi2 - lo2) * 0.25, lo2 + (hi2 - lo2) * 0.5, lo2 + (hi2 - lo2) * 0.75].forEach(v => {
+      ctx.strokeStyle = "rgba(255,255,255,.14)";
+      ctx.beginPath(); ctx.moveTo(plot.x, Y(v)); ctx.lineTo(plot.x + plot.w, Y(v)); ctx.stroke();
+      label(id === "anchored-vwap" ? fmtPx(v) : v.toFixed(0), plot.x - 6, Y(v) + 3, GREY, "right");
     });
+    const line = (arr, color, width) => {
+      ctx.strokeStyle = color; ctx.lineWidth = width || 2.2; ctx.beginPath();
+      arr.forEach((v, i) => { const x = plot.x + plot.w * i / (arr.length - 1);
+        i ? ctx.lineTo(x, Y(v)) : ctx.moveTo(x, Y(v)); });
+      ctx.stroke(); ctx.lineWidth = 1;
+    };
+    if (series2 && series2.length > 4) line(series2, "rgba(255,122,26,.85)", 1.8);
+    line(series, TEAL, 2.4);
+    const lv = series[series.length - 1];
+    ctx.fillStyle = TEAL;
+    ctx.beginPath(); ctx.arc(X(series.length - 1), Y(lv), 4, 0, 7); ctx.fill();
+    label(id === "anchored-vwap" ? "$" + fmtPx(last) : lv.toFixed(1),
+      Math.min(w - 70, X(series.length - 1) - 8), Y(lv) - 10, TXT);
+    label(caption, 4, h - 2, GREY);
+  }
+  function livePreview(id) {
+    const cv = document.querySelector("canvas[data-preview-art]");
+    const status = $("preview-status"), skel = $("preview-skel");
+    if (!cv) return;
+    let stopped = false;
+    const tick = async () => {
+      try {
+        const d = await previewFetch(id);
+        if (stopped || !document.body.contains(cv)) return;
+        if (skel) skel.remove();
+        cv.hidden = false;
+        drawPreview(cv, id, d);
+        if (status) {
+          const clock = new Date().toLocaleTimeString("en-GB");
+          status.textContent = d.demo
+            ? "Simulated · live feed unreachable"
+            : "Live · updated " + clock;
+          status.className = "preview-status " + (d.demo ? "sim" : "live");
+        }
+      } catch (e) {
+        if (status && !cv.hidden) status.textContent = "Reconnecting…";
+        else if (status) status.textContent = "Connecting to live feed…";
+      }
+    };
+    tick();
+    const timer = setInterval(() => { if (!document.hidden) tick(); }, 15000);
+    onCleanup(() => { stopped = true; clearInterval(timer); });
   }
 
   /* ---------- standalone pages (guides / about / compare / legal) ---------- */
@@ -1618,9 +1983,10 @@
           `<button role="tab" data-filter="${c}" class="${i === 0 ? "active" : ""}" aria-selected="${i === 0}">${c}<span class="cnt">${c === "All" ? guides.length : guides.filter(g => g.tag === c).length}</span></button>`).join("")}
       </div>
       <div class="grid guides-grid" id="guides-grid" style="padding-bottom:20px">${guides.map((g, i) =>
-        `<article class="card rv" data-tag="${esc(g.tag)}" style="--d:${i % 3}"><span class="pill">${esc(g.tag)}</span>
+        `<article class="card rv" data-tag="${esc(g.tag)}" style="--d:${i % 3}">
+          <div class="card-top"><span class="pill">${esc(g.tag)}</span>
+            <span class="small muted">${g.mins} min read</span></div>
           <h3>${esc(g.title)}</h3><p>${esc(g.short)}</p>
-          <p class="small muted" style="flex:none">${g.mins} min read</p>
           <a class="open" href="#/guide/${g.slug}">Read the guide <span class="arr">→</span></a></article>`).join("")}
       </div>`);
     const gf = $("guide-filters");
@@ -1643,18 +2009,23 @@
     view.innerHTML = `<div class="wrap"><div class="article-wrap">
       <div style="padding-top:40px"><a href="#/guides" class="crumb">← All guides</a></div>
       <div class="page-head article-head" style="padding-top:22px">
-        <span class="pill">${esc(g.tag)}</span><h1>${esc(g.title)}</h1>
-        <p class="lead">${esc(g.short)}</p></div>
+        <span class="pill">${esc(g.tag)}</span><h1>${esc(g.title)}</h1></div>
       <div class="byline"><span>By Faizan Faisal</span><span>·</span>
+        <span>Updated January 2027</span><span>·</span>
         <span>${g.mins} min read</span><span>·</span><span>Educational, not financial advice</span></div>
       <div class="article">
         <div class="callout"><b>Short answer</b><p>${esc(g.short)}</p></div>
-        ${g.sections.map(sec => `<h2>${esc(sec[0])}</h2>` +
+        <nav class="toc" aria-label="On this page"><b>On this page</b><ol>
+          ${g.sections.map((sec, i) =>
+            `<li><a href="#/guide/${g.slug}" data-toc="guide-sec-${i}">${esc(sec[0])}</a></li>`).join("")}
+          <li><a href="#/guide/${g.slug}" data-toc="guide-faq">Frequently asked questions</a></li>
+        </ol></nav>
+        ${g.sections.map((sec, i) => `<h2 id="guide-sec-${i}">${esc(sec[0])}</h2>` +
           sec[1].map(p => `<p>${esc(p)}</p>`).join("")).join("")}
         ${tool ? `<div class="callout"><b>Try it live</b>
           <p>${esc(tool.name)} draws this read from public market data${tool.free ? " — free, no signup" : ""}.</p>
           <p style="margin-top:14px"><a class="btn small" href="#/tool/${tool.id}">Open ${esc(tool.name)}</a></p></div>` : ""}
-        <h2>Frequently asked questions</h2>
+        <h2 id="guide-faq">Frequently asked questions</h2>
         <div class="faq">${g.faq.map(([q, a]) =>
           `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}</div>
         <p class="small muted" style="margin-top:22px">Risk note: educational analytics only.
@@ -1712,16 +2083,38 @@
         <h1>${signup ? "Unlock all 17 tools" : "Log in"}</h1>
         <p class="muted" style="line-height:1.7">${signup
           ? `Open your ${esc(CFG.partnerName)} account with referral code <b>${esc(CFG.referralCode)}</b>, then enter your UID here. We never ask for your password, API keys or funds — only the UID.`
-          : "Log in with the email and partner UID you signed up with on this device."}</p>
+          : "Log in with the email and password you signed up with on this device."}</p>
         <label for="auth-email">Email</label>
         <input type="email" id="auth-email" placeholder="you@example.com" autocomplete="email">
-        <label for="auth-uid">${esc(CFG.partnerName)} UID</label>
-        <input type="text" id="auth-uid" placeholder="e.g. 123456789" autocomplete="off">
+        <label for="auth-password">Password</label>
+        <div class="pw-wrap">
+          <input type="password" id="auth-password" placeholder="At least 6 characters"
+            autocomplete="${signup ? "new-password" : "current-password"}">
+          <button type="button" class="pw-toggle" id="auth-password-toggle"
+            aria-label="Show password">Show</button>
+        </div>
+        ${signup ? `<label for="auth-uid">${esc(CFG.partnerName)} UID</label>
+        <input type="text" id="auth-uid" placeholder="e.g. 123456789" autocomplete="off">` : ""}
         <button class="btn" id="auth-submit">${signup ? "Create account & unlock" : "Log in & unlock"}</button>
-        <button class="btn ghost" id="auth-demo" style="width:100%;margin-top:10px">Demo unlock (test everything)</button>
+        ${signup ? "" : `<div class="auth-row">
+          <a href="#/login" id="auth-forgot">Forgot password?</a>
+          <span class="small muted">Reset uses your UID, on this device</span></div>
+        <div id="auth-reset" hidden>
+          <label for="reset-uid">${esc(CFG.partnerName)} UID on the account</label>
+          <input type="text" id="reset-uid" placeholder="e.g. 123456789" autocomplete="off">
+          <label for="reset-password">New password</label>
+          <div class="pw-wrap">
+            <input type="password" id="reset-password" placeholder="At least 6 characters" autocomplete="new-password">
+            <button type="button" class="pw-toggle" id="reset-password-toggle" aria-label="Show password">Show</button>
+          </div>
+          <button class="btn ghost" id="reset-submit" style="width:100%;margin-top:16px">Set new password</button>
+          <p class="small muted" style="margin-top:10px;line-height:1.65">Your account lives on this
+            device, so there is no reset email — confirm the UID you signed up with and choose a
+            new password here.</p>
+        </div>`}
         <p class="small" id="auth-msg" role="status" style="margin-top:14px;color:var(--amber)"></p>
-        <p class="small muted" style="margin-top:10px;line-height:1.65">Browser-only account:
-          session stored on this device; partner UID verification is not active yet${CFG.partnerIsPlaceholder ? " (placeholder referral program)" : ""}.</p>
+        <p class="small muted" style="margin-top:10px;line-height:1.65">Your account and session are
+          stored on this device. We never ask for your exchange password, API keys or funds.</p>
         <p class="small" style="margin-top:14px">${signup
           ? `Already have an account? <a href="#/login">Log in</a>`
           : `New here? <a href="#/signup">Create a free account</a>`}</p>
@@ -1742,11 +2135,12 @@
               <div class="card step"><div class="num">3</div><h3>Unlock here</h3>
                 <p>Enter the UID and every tool opens, free.</p></div>
             </div>
+            <p style="margin-top:22px"><a class="btn" href="${esc(CFG.partnerUrl || "#partner")}" ${/^https?:/.test(CFG.partnerUrl || "") ? 'target="_blank" rel="noopener"' : ""}>Open ${esc(CFG.partnerName)} account</a></p>
             <ul class="auth-checks">
               <li>All 17 tools, no paid plan, no trial clock</li>
               <li>Public market data only — nothing places orders</li>
               <li>Never asks for passwords, API keys or funds</li>
-              <li>Demo data always labeled when a feed is unreachable</li>
+              <li>Simulated data always labeled when a feed is unreachable</li>
             </ul>
           </div>
           ${form}
@@ -1758,11 +2152,35 @@
           ${form}
         </div></div>`;
     $("auth-submit").onclick = () => doAuth(mode, $("auth-email").value,
-      $("auth-uid").value, $("auth-msg"),
+      ($("auth-uid") || {}).value, $("auth-password").value, $("auth-msg"),
       () => { location.hash = "#/dashboard"; });
-    $("auth-demo").onclick = () => {
-      localStorage.setItem("fft_unlocked", "1"); refreshNav();
-      location.hash = "#/dashboard";
+    wirePwToggle("auth-password-toggle", "auth-password");
+    wirePwToggle("reset-password-toggle", "reset-password");
+    const forgotLink = $("auth-forgot"), resetBox = $("auth-reset");
+    const openReset = () => { if (resetBox) { resetBox.hidden = false;
+      const u = $("reset-uid"); if (u) u.focus(); } };
+    if (forgotLink) forgotLink.onclick = e => { e.preventDefault(); openReset(); };
+    let wantForgot = false;
+    try { wantForgot = sessionStorage.getItem("fft_forgot") === "1";
+      sessionStorage.removeItem("fft_forgot"); } catch (e) {}
+    if (wantForgot && !signup) openReset();
+    const resetSubmit = $("reset-submit");
+    if (resetSubmit) resetSubmit.onclick = () => {
+      const msg = $("auth-msg");
+      const email = String($("auth-email").value || "").trim().toLowerCase();
+      const uid = String($("reset-uid").value || "").trim();
+      const pass = String($("reset-password").value || "");
+      let users = {};
+      try { users = JSON.parse(localStorage.getItem("fft_users") || "{}"); } catch (e) {}
+      if (!users[email]) { msg.textContent = "No account found for this email on this device — sign up first."; return; }
+      if (users[email].uid !== uid) { msg.textContent = "That UID does not match this account."; return; }
+      if (pass.length < 6) { msg.textContent = "Please enter a password of at least 6 characters."; return; }
+      users[email].pass = passHash(email, pass);
+      localStorage.setItem("fft_users", JSON.stringify(users));
+      msg.textContent = "Password updated — log in with your new password.";
+      if (resetBox) resetBox.hidden = true;
+      $("auth-password").value = "";
+      $("auth-password").focus();
     };
     window.scrollTo(0, 0);
   }
@@ -1774,7 +2192,7 @@
     const name = s ? s.email.split("@")[0] : "trader";
     const majors = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"];
     view.innerHTML = `<div class="wrap">
-      <div class="page-head"><span class="pill free">${s ? "Free account" : "Demo unlock"}</span>
+      <div class="page-head"><span class="pill free">${s ? "Free account" : "Full access"}</span>
         <h1>${greet}, ${esc(name)}</h1>
         <p class="lead">Live majors, all 17 tools, one terminal. Press
           <b>Ctrl/⌘ K</b> to jump anywhere.</p></div>
@@ -1834,6 +2252,24 @@
   }
 
   /* ---------- router ---------- */
+  const setTitle = t => {
+    document.title = t ? t + " — " + CFG.name
+      : CFG.name + " — Crypto Order Flow Terminal";
+  };
+  function notFound(what) {
+    setTitle("Page not found");
+    view.innerHTML = `<div class="wrap"><div class="notfound">
+      <div class="code" aria-hidden="true">404</div>
+      <h1>That page is not on the book</h1>
+      <p>${esc(what || "The link you followed does not match any tool, guide or page here.")}
+        The terminal itself is one click away.</p>
+      <p style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+        <a class="btn" href="#/">Back to homepage</a>
+        <a class="btn ghost" href="#tools">Browse all 17 tools</a>
+        <a class="btn ghost" href="#/tool/sector-screener">Try a free tool</a></p>
+    </div></div>`;
+    window.scrollTo(0, 0);
+  }
   function route() {
     if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
     runCleanups();
@@ -1842,37 +2278,48 @@
     closeMobileNav(); closePalette();
     const hash = location.hash || "#/";
     let m;
-    if ((m = hash.match(/^#\/feature\/([\w-]+)/))) {
+    if ((m = hash.match(/^#\/feature\/([\w-]+)$/))) {
       const tool = TOOLS.find(t => t.id === m[1]);
-      if (tool) return featurePage(tool);
+      if (tool) { setTitle(tool.name); return featurePage(tool); }
+      return notFound("No tool matches \"" + m[1] + "\".");
     }
-    if ((m = hash.match(/^#\/tool\/([\w-]+)/))) {
+    if ((m = hash.match(/^#\/tool\/([\w-]+)$/))) {
       const tool = TOOLS.find(t => t.id === m[1]);
       if (tool) {
+        setTitle(tool.name);
         /* Gated + locked: feature page is the lock screen. */
         if (!tool.free && !unlocked()) return featurePage(tool);
         return toolPage(tool);
       }
+      return notFound("No tool matches \"" + m[1] + "\".");
     }
-    if (hash === "#/guides") return guidesIndex();
-    if ((m = hash.match(/^#\/guide\/([\w-]+)/))) {
+    if (hash === "#/guides") { setTitle("Guides"); return guidesIndex(); }
+    if ((m = hash.match(/^#\/guide\/([\w-]+)$/))) {
       const g = P().GUIDES.find(x => x.slug === m[1]);
-      if (g) return guidePage(g);
-      return guidesIndex();
+      if (g) { setTitle(g.title); return guidePage(g); }
+      return notFound("No guide matches \"" + m[1] + "\".");
     }
-    if (hash === "#/compare") return compareIndex();
-    if ((m = hash.match(/^#\/compare\/([\w-]+)/))) {
+    if (hash === "#/compare") { setTitle("Compare"); return compareIndex(); }
+    if ((m = hash.match(/^#\/compare\/([\w-]+)$/))) {
       const c = P().COMPARES.find(x => x.slug === m[1]);
-      if (c) return comparePage(c);
-      return compareIndex();
+      if (c) { setTitle(c.title); return comparePage(c); }
+      return notFound("No comparison matches \"" + m[1] + "\".");
     }
-    if (["#/about", "#/contact", "#/disclaimer", "#/privacy", "#/corrections"].includes(hash))
+    if (["#/about", "#/contact", "#/disclaimer", "#/privacy", "#/corrections"].includes(hash)) {
+      const pg = P().PAGES[hash.slice(2)];
+      setTitle(pg ? pg.title : hash.slice(2));
       return simplePage(hash.slice(2));
-    if (hash === "#/login") return authPage("login");
-    if (hash === "#/signup") return authPage("signup");
-    if (hash === "#/dashboard") return dashboardPage();
-    home();
+    }
+    if (hash === "#/login") { setTitle("Log in"); return authPage("login"); }
+    if (hash === "#/signup") { setTitle("Create free account"); return authPage("signup"); }
+    if (hash === "#/dashboard") { setTitle("Dashboard"); return dashboardPage(); }
     const anchor = hash.replace("#", "");
+    const ANCHORS = ["tools", "order-flow", "how", "partner", "community",
+      "guides", "faq", "verification"];
+    if (anchor && anchor !== "/" && !ANCHORS.includes(anchor))
+      return notFound();
+    setTitle(null);
+    home();
     if (anchor && anchor !== "/") {
       const el = document.getElementById(anchor);
       if (el) setTimeout(() => el.scrollIntoView(), 30);

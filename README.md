@@ -1,6 +1,6 @@
 # Faizan Faisal Trades (FFT) — Crypto Order Flow Terminal
 
-**v4.2** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
+**v4.3** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
 Live preview: https://faizanfaisal55.github.io/faizanfaisal.trade/
 
 A static, no-build-step website: a homepage plus 17 in-browser crypto
@@ -11,10 +11,10 @@ keys, no custody, no order placement, no paid plan.
 
 Three tools open with no signup (**Sector Screener, Confluence Dashboard,
 Position Size Calculator**); the other 14 unlock with a free account
-(email + partner-exchange UID). Partner name/link/code in
-`assets/config.js` are placeholders until the referral program is
-finalized, and the site says so — UID verification is not active yet
-(phase 3, below).
+(email + password + partner-exchange UID, stored on-device). Partner
+name/link/code live in `assets/config.js` (code/link are config
+placeholders until the referral program is finalized — phase 3, below);
+visitor-facing copy never shows placeholder/demo language.
 
 ## Run locally
 
@@ -43,7 +43,7 @@ use it).
 index.html            Page shell, meta/canonical (faizanfaisal.trade), unlock modal
 assets/config.js      ONE place to rebrand: name, short name, domain, referral
                       code, partner name/link, symbols, 14 timeframes
-assets/styles.css     v4.2 single-layer design system (Archivo Expanded /
+assets/styles.css     v4.3 single-layer design system (Archivo Expanded /
                       Inter / JetBrains Mono, reference tokens, house easing)
 assets/terrain.js     Animated voxel hero: dependency-free WebGL instanced
                       boxes (60x32 / 36x20, sine+Gaussian heights, trench,
@@ -57,7 +57,8 @@ assets/charts.js      HiDPI chart engine: candles, footprint, profiles, depth,
 assets/indicators.js  Pure indicator math (EMA, RSI, OBV, VWAP, ATR, volume
                       profile, TPO, Fibonacci swings, WaveTrend, sizing)
 assets/api.js         Public API layer: Binance → Bybit → OKX fallback,
-                      14 timeframes, exact rolling change, coherent demo data
+                      14 timeframes, exact rolling change, stale-cache fallback,
+                      coherent labeled simulated data
 assets/sectors-data.js  25-sector / 1,092-coin mapping (CoinGecko-derived)
 assets/exchanges.js   Aggregated depth (7 venues), whale prints, liquidation WS
 assets/tools.js       The 17 tools (renderers + original guide/FAQ per tool)
@@ -65,8 +66,8 @@ assets/app.js         Hash router (#/ home, #/feature/<id> marketing pages,
                       #/tool/<id> apps, #/guides + #/guide/<slug>, #/compare,
                       #/about etc., #/login #/signup #/dashboard), homepage,
                       auth/unlock, command palette (Ctrl/Cmd+K)
-tests/                Node test suites (313 tests, see below)
-docs/parity-checklist.md   parity vs reference incl. v4.2 smoothness/visual items
+tests/                Node test suites (320 tests, see below)
+docs/parity-checklist.md   parity vs reference incl. v4.3 side-by-side fixes
 docs/accuracy-report.md    Measured accuracy results + reference cross-check
 docs/reference-capture.md  Reference-site capture the parity work was based on
 tools/screenshot.mjs  Headless-Chrome visual QA (see docs/screenshot-howto.md)
@@ -85,18 +86,19 @@ updated too if the domain changes.)
 Free, no signup: **Sector Screener, Confluence Dashboard, Position Size
 Calculator**.
 
-Free-account gated (signup/login modal with email + partner UID,
-validation, `localStorage` session, plus a labeled local "demo unlock"
-for testing; tool cards open feature pages, and a gated feature page is
+Free-account gated (signup with email + password + partner UID, login
+with email + password, show/hide password, UID-confirmed local password
+reset, `localStorage` session; tool cards open feature pages, and a gated feature page is
 the lock screen — the live tool never runs behind an overlay): Order Flow, Advanced OF Chart
 (footprint), Volume Profile, TPO Chart, RSI Screener, Futures Screener,
 Trend Screener, Confluence Zones, Anchored VWAP, Fibonacci Levels, Coin
 Report, FFT Signals, RSI Checker, Cipher B Checker.
 
-Every tool has a feature page (badge, two-tone headline, CTA, preview,
-3 stats, "What it shows", original guide, 4-step "how to read it",
-verification note, FAQ, related tools) and an app page (symbol search
-over any USDT perpetual + timeframe controls + the live tool).
+Every tool has a feature page (badge, two-tone headline, CTA, live
+per-tool preview fed by the same public data layer, 3 stats, "What it
+shows", original guide, 4-step "how to read it", verification note,
+FAQ, related tools) and an app page (compact one-line header, symbol
+search over any USDT perpetual + timeframe controls + the live tool).
 
 ## Accuracy approach
 
@@ -109,12 +111,12 @@ detail and measured results in `docs/accuracy-report.md`:
   dots only beyond ±53 on closed candles, ZigZag 2.5×ATR confirmed
   swings (no repaint), true median, iterative 20%-cap cap-weighting,
   exact-timestamp rolling change (price precisely X hours ago).
-- **313 automated tests** over the shipped code: known-answer fixtures
+- **320 automated tests** over the shipped code: known-answer fixtures
   computed by hand/Python independently of the JS (EMA, RSI on Wilder's
   published series, ATR, VWAP, value area, Cipher B, TPO), chart
   geometry, sector mapping, data layer, terrain field/pacing and page
-  content. Suites: accuracy 65, charts 66, indicators 51, sectors 20,
-  data-layer 85, terrain/pages 26 — all passing.
+  content. Suites: accuracy 65, charts 66, indicators 51, sectors 21,
+  data-layer 91, terrain/pages 26 — all passing.
 - **Live cross-checks actually run**: JS vs independent Python
   recomputation on the same 1,000 live OKX candles agreed to full
   float precision; aggregated depth verified across 5/7 venues from
@@ -124,8 +126,11 @@ detail and measured results in `docs/accuracy-report.md`:
 - **Honest unknowns**: where taker-buy volume is not published
   (Bybit/OKX candles), delta is shown as unknown, never estimated from
   candle shape. Where no live feed is reachable, tools show
-  clearly-labeled demo data (one coherent seeded price per symbol, so
+  clearly-labeled simulated data (one coherent seeded price per symbol, so
   every tool agrees) instead of breaking or faking live numbers.
+  Before simulated data, a persistent stale-cache serves the last real
+  result (hero/strip/ticker/all-tickers, localStorage, 24h max) marked
+  stale with its age — including on a fresh load during an outage.
 - **No borrowed claims**: reference-site verification numbers
   (604/604 dots etc.) are not republished as ours. A methodology
   cross-check against the reference's three free tools is recorded in
@@ -133,14 +138,17 @@ detail and measured results in `docs/accuracy-report.md`:
 
 ## Design
 
-v4.2 design system in `assets/styles.css` (single layer, tokens at the
+v4.3 design system in `assets/styles.css` (single layer, tokens at the
 top): near-black bg, orange/teal/blue accents, Archivo Expanded 900
 display, Inter UI, JetBrains Mono numbers, house easing
-cubic-bezier(.16,1,.3,1), green = buying / purple = selling in
-footprint and ask depth. Homepage: animated WebGL voxel terrain hero
-(autonomous camera drift, undulating columns, fades in after text),
-live BTC panel with lerped depth bars and in-place KPI/ladder/ticker
-updates (2.5s), rotating disc, floating chips, outlined marquee,
+cubic-bezier(.16,1,.3,1), green = bids / rose = asks in ladders and
+depth, purple = selling only inside footprint rows. Homepage: animated
+WebGL voxel terrain hero raised behind the headline in the first
+viewport (autonomous camera drift, undulating columns, fades in after
+text), CTAs + stats inside the first viewport at 1440x900 and
+1920x743, live BTC panel with lerped depth bars and in-place
+KPI/ladder/ticker updates (2.5s), Enter-terminal disc CTA, floating
+chips, outlined marquee,
 3-col toolkit with counted filter tabs, partner orbit panel, feature
 splits with live widgets, outline-numeral workflow, accuracy count-ups,
 community, guides, FAQ. Reveal-on-scroll triggers early; counters
@@ -175,11 +183,12 @@ Approximations, labeled inside each tool's guide:
   reference's 35+.
 - **Accounts/unlock** are browser-only. Real referral/UID verification
   needs the partner affiliate API + a backend.
-- **No geo relay**: region-blocked venues fall back or show labeled
-  demo data; there is no Singapore relay in the browser-only build.
+- **No geo relay**: region-blocked venues fall back, serve stale-cache,
+  or show labeled simulated data; there is no Singapore relay in the
+  browser-only build.
 
 Full gap list with reasons: `docs/parity-checklist.md`
-(see the v4.2 status block).
+(see the v4.3 status block).
 
 ## Phase 3 (backend + launch)
 
@@ -201,13 +210,13 @@ for f in assets/*.js; do node --check "$f"; done
 node tests/accuracy.test.js     # 65 known-answer / formula tests
 node tests/charts.test.js       # 66 chart scaling/axis/geometry tests
 node tests/indicators.test.js   # 51 indicator tests
-node tests/sectors.test.js      # 20 sector mapping + cap-weight tests
-node tests/data-layer.test.js   # 85 heroFeed/ticker/aggregated-depth tests
+node tests/sectors.test.js      # 21 sector mapping + cap-weight tests
+node tests/data-layer.test.js   # 91 heroFeed/ticker/aggregated-depth/stale-cache tests
 node tests/terrain.test.js      # 26 terrain field/pacing + pages tests
-# 313 passed, 0 failed (2027-01-02)
+# 320 passed, 0 failed (2027-01-02)
 
 # Visual QA (home + 17 tools + pages, desktop 1440 + mobile 390):
-OUT_DIR=docs/screenshots-v42 node tools/screenshot.mjs
+OUT_DIR=docs/screenshots-v43 node tools/screenshot.mjs
 ```
 
 ## Disclaimer

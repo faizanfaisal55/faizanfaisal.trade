@@ -53,8 +53,11 @@ ok("sector: progressive 24H-first paint + scan concurrency 24",
 ok("sector: majors + rotation strips present",
   secRegion.includes('"BTC", "ETH", "BNB", "SOL", "XRP"') &&
   secRegion.includes("Rotating in") && secRegion.includes("Rotating out"));
-ok("sector: demo fallback stays labeled",
-  secRegion.includes("● DEMO") && secRegion.includes("demo data</b>"));
+ok("sector: simulated fallback stays labeled",
+  secRegion.includes("● SIMULATED") && secRegion.includes("simulated data</b>"));
+ok("sector: coin claim matches shipped map (1,092)",
+  secRegion.includes('"1,092", "Coins mapped"') &&
+  !secRegion.includes("1,000+"));
 ok("sector: refresh timer uses every() teardown",
   secRegion.includes("every(el, 1000,"));
 

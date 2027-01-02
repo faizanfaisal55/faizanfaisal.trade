@@ -1,5 +1,76 @@
 # Parity Checklist — Faizan Faisal Trades v4 vs alifaisal.trade
 
+## v4.3 status — 2027-01-02 (side-by-side fixes, built locally, not yet pushed)
+
+Built from docs/v42-vs-reference.md (ranked live side-by-side findings).
+Branding/copy own; short functional labels only.
+
+- [x] Hero terrain raised/exposed: camera eye 14.5->11.2 + target raised,
+  fog cut (WebGL smoothstep 27-62, Canvas2D fog 0.55->0.30), exposure up,
+  front-right brown clump peak lowered/pushed back, back-right peak raised
+  to fill upper-right, terrain canvas sized to first viewport (was 100% of
+  the tall hero, ridge below fold). Screenshot-verified: ridge crosses
+  behind headline lines 2-3 at 1440x900 and 1920x743
+- [x] Type scale/spacing: hero H1 clamp max 96px height-aware
+  (min(5vw,10.2vh)), sub 19px/3 lines, side padding 84px desktop,
+  CTAs + stats inside first viewport at 1440x900 (stats bottom 739) and
+  1920x743 (stats bottom 700), centred section heads with orange outline
+  word, section/tool/feature/auth type down, compact cards + tool headers
+- [x] Stats strip transparent with right fade (no hard black rectangle);
+  circular badge is a real Enter-terminal CTA; nav Log in + Get started
+  for first visitors, Unlocked/Dashboard only when actually unlocked
+- [x] Placeholder/demo visitor copy removed: partner placeholder note,
+  Demo unlock buttons/wording, "UID verification not active", placeholder
+  email/link text. Fallback data labeled "simulated", never demo;
+  config placeholders remain in config/comments only
+- [x] Feature previews live: same heroFeed/klines/tickerStrip/
+  allTickers24/confluence layer, per-tool shape (ladder, bid x ask rows,
+  VP/POC, sector bars, majors bars, verdict + ATR levels, RSI/WaveTrend
+  wave, VWAP line, fib levels, sizing bars), skeleton while connecting,
+  labeled simulated fallback at shared snapshot price level (stale 97k
+  mock anchor removed, BTC re-anchored near live level), 15s refresh
+- [x] Compact tool headers: one-line app header, no marketing stat strip;
+  calculator live strip + stale example removed; confluence duplicate
+  Symbol/Market shell controls removed; sector duplicate shell
+  refresh/status removed, 60s refresh consistent everywhere (5-min claim
+  fixed), coin claim matches reality (1,092 mapped, live/simulated count
+  shown honestly in chip)
+- [x] Widget polish: depth chart log scale + capped ceiling with wall
+  markers, ladder sizes 3 decimals, bid green / ask rose consistent
+  (purple only for footprint selling), back-to-top moved left (no ladder
+  overlap), ticker $ + coin initial icons, marquee padding (not clipped),
+  first-paint BTC price pinned to one shared snapshot across hero/ticker
+- [x] Cards/pages: whole-card links, badge+icon same row, varied icon
+  colors, partner BingX Open-account button (config URL), guides pill
+  fixed, article date + TOC + duplicated intro removed, footer even
+  5 columns + single disclaimer, community stat chips + join CTA
+  (real counts only, none invented)
+- [x] Auth: signup split benefits+steps/form with partner button; login
+  email+password, forgot-password (UID-confirmed local reset, no fake
+  email claim), show/hide password toggle in page + modal; localStorage
+  session behavior kept, legacy accounts prompted to set a password
+- [x] Routes/titles: per-route document.title for home/tools/feature/
+  guides/article/compare/auth/dashboard/legal; unknown hash routes and
+  unknown tool/guide/compare slugs render a proper 404 view (not silent
+  homepage). History routing/404.html fallback NOT adopted: hash links
+  are used site-wide and the GitHub Pages project-subpath redirect is
+  risky; revisit when the custom domain is connected
+- [x] Advantages kept + added: persistent stale-cache fallback
+  (hero/strip/ticker/all-tickers last-good in localStorage, 24h max,
+  stale badge with age, served before simulated data incl. fresh load
+  during outage), free-tool last-good render cache, custom cursor shrunk
+  (34->22px ring, 72->44px hover, off on touch), counters immediate,
+  tools load fast (compact headers)
+- [x] Version 4.3 everywhere (config, footer, ?v=4.3 assets, README);
+  320 tests passing (313 + 6 stale-cache + 1 sector claim)
+
+Still open (annotated below): real partner UID verification + backend,
+real partner referral URL/code + support mailbox (config placeholders),
+geo relay, 35+ drawing tools (have 5), heatmap/depth archive + 24/7
+delta collector, draggable/delta profiles, sound/Discord alerts,
+session-VP 1s rebuild, exact reference font files, Discord community
+link/count (none invented), history routing (see above).
+
 ## v4.2 status — 2027-01-02 (full-parity + smoothness rebuild, shipped live)
 
 Built from docs/reference-full-capture.md + docs/reference-visual-analysis.md

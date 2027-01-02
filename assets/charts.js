@@ -751,24 +751,33 @@
         ctx.fillText("Order book unavailable from this browser right now", plot.x, 40);
         return { plot };
       }
-      const maxQ = Math.max.apply(null, rows.map(r => r.q).concat([0])) || 1;
-      const yTicks = niceTicks(0, maxQ, 4);
-      const y = linearScale(0, yTicks[yTicks.length - 1], plot.y + plot.h, plot.y);
+      /* v4.3: log scale with a capped ceiling (90th percentile x2) so
+         one wall no longer flattens every other level into a single
+         spike; capped bars get a marker, hover shows exact size. */
+      const sortedQ = rows.map(r => r.q).sort((x, y2) => x - y2);
+      const p90 = sortedQ[Math.floor(sortedQ.length * 0.9)] || 0;
+      const capQ = Math.max(p90 * 2, sortedQ[sortedQ.length - 1] * 0.35, 0.01);
+      const logMax = Math.log1p(capQ);
+      const y = v => plot.y + plot.h - plot.h * Math.min(1, Math.log1p(Math.max(0, v)) / logMax);
       ctx.font = FONT;
-      yTicks.forEach(v => {
-        const yy = Math.round(y(v)) + 0.5;
+      [0, 0.25, 0.5, 0.75, 1].forEach(f => {
+        const v = Math.expm1(logMax * f), yy = Math.round(y(v)) + 0.5;
         ctx.strokeStyle = C.grid; ctx.beginPath(); ctx.moveTo(plot.x, yy); ctx.lineTo(plot.x + plot.w, yy); ctx.stroke();
         ctx.fillStyle = C.axis; ctx.textAlign = "right"; ctx.fillText(fmtCompact(v), plot.x - 7, yy + 3.5);
       });
       ctx.textAlign = "left";
       const slot = plot.w / rows.length, midX = plot.x + slot * b.length;
       rows.forEach((r, i) => {
-        const bh = Math.max(2, plot.h * r.q / yTicks[yTicks.length - 1]);
+        const bh = Math.max(2, plot.y + plot.h - y(r.q));
         const grad = ctx.createLinearGradient(0, plot.y + plot.h - bh, 0, plot.y + plot.h);
-        if (r.side === "bid") { grad.addColorStop(0, "rgba(22,199,132,.95)"); grad.addColorStop(1, "rgba(22,199,132,.35)"); }
-        else { grad.addColorStop(0, "rgba(234,57,67,.95)"); grad.addColorStop(1, "rgba(234,57,67,.35)"); }
-        ctx.fillStyle = i === hover ? (r.side === "bid" ? "#2ee6a8" : "#ff6b74") : grad;
+        if (r.side === "bid") { grad.addColorStop(0, "rgba(34,197,94,.95)"); grad.addColorStop(1, "rgba(34,197,94,.35)"); }
+        else { grad.addColorStop(0, "rgba(244,63,94,.95)"); grad.addColorStop(1, "rgba(244,63,94,.35)"); }
+        ctx.fillStyle = i === hover ? (r.side === "bid" ? "#4ade80" : "#fda4af") : grad;
         ctx.fillRect(plot.x + slot * i + 0.5, plot.y + plot.h - bh, Math.max(1, slot - 1.5), bh);
+        if (r.q > capQ) { /* capped wall marker */
+          ctx.fillStyle = "#f5b544";
+          ctx.fillRect(plot.x + slot * i + 0.5, plot.y + plot.h - bh - 4, Math.max(1, slot - 1.5), 2.5);
+        }
       });
       const cumB = cumulativeDepth(b), cumA = cumulativeDepth(a);
       const maxCum = Math.max(cumB.length ? cumB[cumB.length - 1].cum : 0, cumA.length ? cumA[cumA.length - 1].cum : 0) || 1;

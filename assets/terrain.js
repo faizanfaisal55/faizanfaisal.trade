@@ -1,4 +1,4 @@
-/* Faizan Faisal Trades v4.2 — animated voxel hero terrain.
+/* Faizan Faisal Trades v4.3 — animated voxel hero terrain.
    Own dependency-free implementation of the reference technique:
    one instanced draw call of boxes, procedural sine + Gaussian-peak
    heights as a continuous function of time (no discrete states, so
@@ -17,8 +17,11 @@
   "use strict";
 
   /* ---------- pure field math (shared by WebGL, fallback, tests) ---------- */
-  const PEAKS = [ /* centers in 60x32 reference space: x, z, amplitude */
-    [15, 9, 1.1], [44, 22, 0.9], [32, 6, 0.7], [50, 10, 0.6]
+  const PEAKS = [ /* centers in 60x32 reference space: x, z, amplitude.
+     v4.3: front-right peak lowered/pushed back (was a dim brown clump
+     bottom-right); back-right peak raised so the ridge fills the
+     upper-right of the first viewport behind the headline. */
+    [15, 9, 0.88], [46, 19, 0.55], [32, 6, 0.75], [52, 5, 0.9]
   ];
   const RAMP = ["#0E1430", "#1F48FF", "#13C2C2", "#FFF3E0", "#FF7A1A", "#E8D8D0"]
     .map(h => [parseInt(h.slice(1, 3), 16) / 255,
@@ -96,8 +99,8 @@
               + 0.24*sin(0.10*p.x - 0.3*t + 0.07*p.y) + 0.5;
       h *= 0.5 + 0.5*(1.0 - abs(p.y - 15.5)/16.0);
       vec4 pk[4];
-      pk[0]=vec4(15.,9.,1.1,15.); pk[1]=vec4(44.,22.,0.9,44.);
-      pk[2]=vec4(32.,6.,0.7,32.); pk[3]=vec4(50.,10.,0.6,50.);
+      pk[0]=vec4(15.,9.,0.88,15.); pk[1]=vec4(46.,19.,0.55,46.);
+      pk[2]=vec4(32.,6.,0.75,32.); pk[3]=vec4(52.,5.,0.9,52.);
       for(int i=0;i<4;i++){
         vec2 d = vec2(p.x-pk[i].x, 1.4*(p.y-pk[i].y));
         h += pk[i].z*exp(-dot(d,d)/10.0)*(0.8+0.2*sin(1.3*t+pk[i].w));
@@ -131,9 +134,9 @@
     uniform vec3 uCam;
     void main(){
       vec3 n = normalize(vNorm);
-      vec3 light = vec3(0.30); /* ambient */
+      vec3 light = vec3(0.46); /* ambient (v4.3: lifted exposure) */
       vec3 dirL = normalize(vec3(-6.0,14.0,8.0));
-      light += vec3(1.05)*max(dot(n,dirL),0.0);
+      light += vec3(1.18)*max(dot(n,dirL),0.0);
       vec3 toO = vec3(6.0,6.0,-6.0)-vWorld;
       light += vec3(1.0,0.478,0.102)*(2.6*max(dot(n,normalize(toO)),0.0)
                /(1.0+0.045*dot(toO,toO)));
@@ -142,7 +145,7 @@
                /(1.0+0.045*dot(toB,toB)));
       vec3 col = vColor*light;
       float dist = length(uCam-vWorld);
-      float fog = smoothstep(18.0,46.0,dist);
+      float fog = smoothstep(27.0,62.0,dist); /* v4.3: cut fog density */
       col = mix(col, vec3(0.020,0.020,0.027), fog);
       gl_FragColor = vec4(col,1.0);
     }`;
@@ -254,9 +257,12 @@
       smoothX = lerp(smoothX, targetX, 0.05);
       smoothY = lerp(smoothY, targetY, 0.05);
       const driftX = Math.sin(t * 0.045) * 5.5;
-      const radius = 26 + Math.sin(t * 0.03 + 1.2) * 2.2;
+      const radius = 24 + Math.sin(t * 0.03 + 1.2) * 2.0;
       const az = driftX / radius + smoothX * 0.08;
-      return [Math.sin(az) * radius, 14.5 + Math.sin(t * 0.037) * 1.1 - smoothY * 1.2,
+      /* v4.3: eye lowered 14.5 -> 11.2 and target raised (renderGL)
+         so the ridge sits behind the headline in the first viewport
+         instead of below the fold. */
+      return [Math.sin(az) * radius, 11.2 + Math.sin(t * 0.037) * 0.9 - smoothY * 1.2,
               Math.cos(az) * radius];
     }
     function renderGL(t) {
@@ -266,7 +272,7 @@
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const eye = camera(t);
       const mvp = multiply(perspective(grid.fov, w / h, 0.1, 120),
-                           lookAt(eye, [0, 0.6, 0], [0, 1, 0]));
+                           lookAt(eye, [0, 2.4, 0], [0, 1, 0]));
       gl.uniform1f(uni.uTime, t);
       gl.uniformMatrix4fv(uni.uMVP, false, mvp);
       gl.uniform2f(uni.uGrid, grid.cols, grid.rows);
@@ -289,7 +295,7 @@
       smoothY = lerp(smoothY, targetY, 0.05);
       const cols = grid.cols, rows = grid.rows;
       const bw = w / cols * 1.06, bh = bw * 0.42;
-      const baseY = h * 0.99, xOff = Math.sin(t * 0.045) * 30 - smoothX * 8;
+      const baseY = h * 0.81, xOff = Math.sin(t * 0.045) * 30 - smoothX * 8; /* v4.3: ridge raised */
       for (let z = rows - 1; z >= 0; z--) {
         for (let x = 0; x < cols; x++) {
           const rx = x / (cols - 1) * 59, rz = z / (rows - 1) * 31;
@@ -297,22 +303,22 @@
           const c = colorRamp(hv);
           const px = x * bw + (z % 2) * bw * 0.5 - bw * 0.6 + xOff * (z / rows);
           const yBase = baseY - z * bh * 0.9 + smoothY * 14;
-          const colH = hv * h * 0.20;
+          const colH = hv * h * 0.30;
           const yTop = yBase - colH, dx = bw * 0.4, dy = bh * 0.5;
           const fogK = Math.min(1, Math.max(0, (rows - z) / rows));
-          const shade = (f) => {
-            const r = Math.round(255 * (c[0] * f * (1 - fogK * 0.55) + 0.02 * fogK * 0.55));
-            const g = Math.round(255 * (c[1] * f * (1 - fogK * 0.55) + 0.02 * fogK * 0.55));
-            const b = Math.round(255 * (c[2] * f * (1 - fogK * 0.55) + 0.027 * fogK * 0.55));
+          const shade = (f) => { /* v4.3: fog 0.55 -> 0.30, exposure up */
+            const r = Math.min(255, Math.round(255 * (c[0] * f * (1 - fogK * 0.30) + 0.02 * fogK * 0.30)));
+            const g = Math.min(255, Math.round(255 * (c[1] * f * (1 - fogK * 0.30) + 0.02 * fogK * 0.30)));
+            const b = Math.min(255, Math.round(255 * (c[2] * f * (1 - fogK * 0.30) + 0.027 * fogK * 0.30)));
             return `rgb(${r},${g},${b})`;
           };
-          ctx.fillStyle = shade(0.62);
+          ctx.fillStyle = shade(0.74);
           ctx.beginPath(); ctx.moveTo(px + bw - 1, yTop);
           ctx.lineTo(px + bw - 1 + dx, yTop - dy);
           ctx.lineTo(px + bw - 1 + dx, yBase - dy);
           ctx.lineTo(px + bw - 1, yBase); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = shade(0.85); ctx.fillRect(px, yTop, bw - 1, colH);
-          ctx.fillStyle = shade(1.12);
+          ctx.fillStyle = shade(1.0); ctx.fillRect(px, yTop, bw - 1, colH);
+          ctx.fillStyle = shade(1.28);
           ctx.beginPath(); ctx.moveTo(px, yTop); ctx.lineTo(px + dx, yTop - dy);
           ctx.lineTo(px + bw - 1 + dx, yTop - dy); ctx.lineTo(px + bw - 1, yTop);
           ctx.closePath(); ctx.fill();

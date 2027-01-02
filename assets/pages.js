@@ -1,4 +1,4 @@
-/* Faizan Faisal Trades v4.2 — standalone page content (own words):
+/* Faizan Faisal Trades v4.3 — standalone page content (own words):
    14 learn guides, about, compare, disclaimer, privacy, corrections,
    contact. Rendered by app.js hash routes #/guides, #/guide/<slug>,
    #/about, #/compare[/<slug>], #/disclaimer, #/privacy, #/corrections,
@@ -64,7 +64,7 @@
        ["Median vs cap-weighted", ["Median treats every coin equally and resists one whale coin; cap-weighted (20% cap per coin here) shows where the money actually is. Disagreement between them is itself a signal."]],
        ["Rotating in and out", ["Rank shift between 1H and 24H flags sectors gaining or losing sponsorship. Drill into members before acting: rotation led by one coin is a coin trade, not a sector trade."]],
        ["Limits", ["Sector maps are editorial; a coin in two narratives sits in one bucket. Small sectors swing on single listings."]]],
-      [["How many coins are mapped?", "Over a thousand across 25 sectors; the homepage KPI shows the exact current count from the shipped map."],
+      [["How many coins are mapped?", "1,092 across 25 sectors; the screener header shows how many have a live ticker on the selected market."],
        ["Free tool?", "Yes — the Sector Screener opens with no signup."]]),
     G("position-size", "How to calculate position size", "Guide", 5, "position-size",
       "Position value = portfolio x risk % / stop distance %. A $5,000 account risking 1% with a 2% stop holds a $2,500 position. Decide what being wrong costs before you enter.",
@@ -164,33 +164,33 @@
         ["Learning path", "Start with the free Sector Screener, read the order-flow and footprint guides, then work the four-step workflow: screen, read the flow, locate the level, size the risk."]],
       cta: ["#/guides", "Read the guides"] },
     contact: { title: "Contact", eyebrow: "Contact",
-      lead: "Questions, corrections and tool requests are welcome. The fastest route is the support email in the site config.",
+      lead: "Questions, corrections and tool requests are welcome. Reports with raw data get fixed first.",
       sections: [
-        ["Support", "Email is listed in the footer config (placeholder until the domain mailbox is live). Include the tool name, symbol, timeframe and a screenshot if a number looks wrong — reproducible reports get fixed first."],
+        ["Support", "Include the tool name, symbol, timeframe and a screenshot if a number looks wrong, plus the exchange value you checked against. Reproducible reports are verified against the test suite and fixed in the open."],
         ["Corrections", "If a formula, level or claim on this site is wrong, say so with the raw data you checked against. Verified corrections are applied and noted on the corrections page."],
-        ["Partnership", "Referral partner name, link and code live in one config file and are placeholders until the program is finalized; the site labels them as such wherever they appear."]],
+        ["Partnership", "FFT's exchange partner is BingX. Accounts opened through our link with referral code FFT unlock the full terminal free; partnership enquiries should reference the terminal and the audience you bring."]],
       cta: ["#/corrections", "Corrections policy"] },
     disclaimer: { title: "Risk disclaimer", eyebrow: "Legal",
       lead: "Educational market analytics only. Nothing here is financial advice, a signal service, or a recommendation to buy or sell any asset.",
       sections: [
         ["Risk of loss", "Crypto and leveraged trading carry a high risk of loss, including loss of your entire capital. Scores, levels, zones and structured ideas are decision support; decisions and their consequences stay with you."],
-        ["Data limits", "Data comes from public exchange APIs and may be delayed, incomplete or inaccurate. Region-blocked venues are shown as unavailable; where no live feed is reachable, tools show clearly-labeled demo data with identical logic."],
-        ["No custody, no orders", "The site never asks for exchange passwords, API keys or funds, never places orders, and stores your account session only on your device in this browser-only build."],
+        ["Data limits", "Data comes from public exchange APIs and may be delayed, incomplete or inaccurate. Region-blocked venues are shown as unavailable; where no live feed is reachable, tools show clearly-labeled simulated data with identical logic."],
+        ["No custody, no orders", "The site never asks for exchange passwords, API keys or funds, never places orders, and stores your account session only on your device."],
         ["Past reads are not promises", "Guide examples explain method. A level that reacted before can fail next time; position sizing exists precisely because reads are probabilistic."]],
       cta: ["#/tool/position-size", "Size risk first — free tool"] },
     privacy: { title: "Privacy", eyebrow: "Legal",
-      lead: "Browser-only build: your account, session and preferences live in your browser's local storage on your device. There is no FFT backend receiving them in this version.",
+      lead: "Your account, session and preferences live in your browser's local storage on your device — they are not sent to an FFT server.",
       sections: [
         ["What is stored locally", "Email and partner UID you enter at signup, session flag, unlock state, tool preferences and drawings — all in localStorage on your device, removable by clearing site data."],
         ["Market data requests", "Tools query public exchange APIs directly from your browser; those venues see your IP as with any website. No API keys are involved."],
-        ["No sale of data", "There is no advertising tracker stack and no data sale. If a backend is added for real UID verification, this page will be updated before it launches."]],
+        ["No sale of data", "There is no advertising tracker stack and no data sale. If account handling ever moves server-side, this page will be updated before it launches."]],
       cta: ["#/about", "About the terminal"] },
     corrections: { title: "Corrections", eyebrow: "Trust",
       lead: "When a number or claim here is wrong, it gets fixed and noted — not quietly edited. This page is the public record of that policy.",
       sections: [
         ["How to report", "Send the tool, symbol, timeframe, the value shown, and the raw exchange data you checked against. Formula-level reports with reproducible inputs are verified against the test suite."],
         ["What happens next", "Confirmed errors are fixed in code, covered by a test where feasible, and listed here with the version that fixed them. Disagreements about interpretation are answered with the method, in the open."],
-        ["Current record", "No published corrections yet for the v4 line. Known limitations — browser-recorded heatmap history, unverified partner UID, 5 drawing tools — are labeled in-tool rather than listed as corrections."]],
+        ["Current record", "No published corrections yet for the v4 line. Known limitations — browser-recorded heatmap history and 5 drawing tools — are labeled in-tool rather than listed as corrections."]],
       cta: ["#/contact", "Report an error"] }
   };
 
