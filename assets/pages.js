@@ -74,7 +74,7 @@
        ["Median vs cap-weighted", ["Median treats every coin equally and resists one whale coin; cap-weighted (20% cap per coin here) shows where the money actually is. Disagreement between them is itself a signal."]],
        ["Rotating in and out", ["Rank shift between 1H and 24H flags sectors gaining or losing sponsorship. Drill into members before acting: rotation led by one coin is a coin trade, not a sector trade."]],
        ["Limits", ["Sector maps are editorial; a coin in two narratives sits in one bucket. Small sectors swing on single listings."]]],
-      [["How many coins are mapped?", "1,092 across 25 sectors; the screener header shows how many have a live ticker on the selected market."],
+      [["How many coins are mapped?", "1,092 across 26 sectors; the screener header shows how many have a live ticker on the selected market."],
        ["Free tool?", "Yes — the Sector Screener opens with no signup."]]),
     G("position-size", "How to calculate position size", "Guide", 5, "position-size",
       "Position value = portfolio x risk % / stop distance %. A $5,000 account risking 1% with a 2% stop holds a $2,500 position. Decide what being wrong costs before you enter.",
@@ -156,7 +156,7 @@
       note: "Archive depth and recorded delta are real advantages of paid platforms and need a collector backend FFT does not run yet. The reads — imbalances, absorption, POC — are the same method here, free." },
     { slug: "screener-hubs", title: "FFT vs crypto screener hubs",
       short: "Screener hubs list coins. FFT screeners are wired into flow, levels and sizing, so a scan result becomes a plan without changing tabs.",
-      rows: [["Sector rotation", "25 sectors, rolling 1H/4H/24H, median/cap-weighted", "Category lists, calendar change"],
+      rows: [["Sector rotation", "26 sectors, rolling 1H/4H/24H, median/cap-weighted", "Category lists, calendar change"],
              ["RSI / trend scans", "Live + closed reads, multi-TF columns", "Single-TF snapshots common"],
              ["Funding + OI", "In the futures table with interval tags", "Often a separate page"],
              ["From scan to plan", "Zones, signals, sizing one click away", "Export and start over elsewhere"],
@@ -178,7 +178,7 @@
       sections: [
         ["Support", "Include the tool name, symbol, timeframe and a screenshot if a number looks wrong, plus the exchange value you checked against. Reproducible reports are verified against the test suite and fixed in the open."],
         ["Corrections", "If a formula, level or claim on this site is wrong, say so with the raw data you checked against. Verified corrections are applied and noted on the corrections page."],
-        ["Partnership", "FFT's exchange partner is BingX. Accounts opened through our link with referral code FFT unlock the full terminal free; partnership enquiries should reference the terminal and the audience you bring."]],
+        ["Partnership", "The exchange-partner programme is launching soon. Partnership enquiries should reference the terminal and the audience you bring; until the programme is live, the three no-signup tools are open to everyone."]],
       cta: ["#/corrections", "Corrections policy"] },
     disclaimer: { title: "Risk disclaimer", eyebrow: "Legal",
       lead: "Educational market analytics only. Nothing here is financial advice, a signal service, or a recommendation to buy or sell any asset.",
@@ -200,7 +200,7 @@
       sections: [
         ["How to report", "Send the tool, symbol, timeframe, the value shown, and the raw exchange data you checked against. Formula-level reports with reproducible inputs are verified against the test suite."],
         ["What happens next", "Confirmed errors are fixed in code, covered by a test where feasible, and listed here with the version that fixed them. Disagreements about interpretation are answered with the method, in the open."],
-        ["Current record", "No published corrections yet for the v4 line. Known limitations — browser-recorded heatmap history and 5 drawing tools — are labeled in-tool rather than listed as corrections."]],
+        ["Current record", "v4.4.1: Confluence Dashboard price-vs-level votes now use the live price (a stale weekly close could vote bullish below yearly VWAP); regression tests added. Known limitations are labeled in-tool rather than listed as corrections."]],
       cta: ["#/contact", "Report an error"] }
   };
 

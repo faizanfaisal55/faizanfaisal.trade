@@ -5,7 +5,7 @@ let pass = 0, fail = 0;
 const ok = (name, cond) => { cond ? pass++ : (fail++, console.log("FAIL:", name)); };
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 
-ok("25 sectors", sectors.length === 25);
+ok("26 sectors", sectors.length === 26);
 const total = sectors.reduce((a, s) => a + s.coins.length, 0);
 ok("1000+ coins mapped (" + total + ")", total >= 1000);
 const seen = new Set(); let dup = 0;
@@ -18,6 +18,22 @@ ok("no stablecoins mapped", !seen.has("USDT") && !seen.has("USDC") && !seen.has(
 ok("BTC in Layer 1, sorted by weight desc",
   sectors[0].coins[0].s === "BTC" &&
   sectors.every(s => s.coins.every((c, i) => i === 0 || s.coins[i - 1].w >= c.w)));
+
+// v4.5 taxonomy: TradFi = tokenized equities/ETFs already in the map
+// (xStocks *X, Backed *B, Ondo *ON). Fan Token deliberately absent:
+// only one genuine fan token (CHZ) is mapped.
+const tradfi = sectors.find(s => s.name === "TradFi");
+const sectorOf = sym => (sectors.find(s => s.coins.some(c => c.s === sym)) || {}).name;
+ok("TradFi sector exists with 17 coins", !!tradfi && tradfi.coins.length === 17);
+ok("TradFi holds the tokenized equities/ETFs",
+  ["NVDAB", "NVDAX", "NVDAON", "TSLAX", "GOOGLX", "SPYX", "SPYON", "QQQX", "QQQON",
+   "CRCLB", "CRCLX", "CRCLON", "MSTRX", "IVVON", "MAG7XON", "BLKGRWON", "GOOGLB"]
+    .every(sym => sectorOf(sym) === "TradFi"));
+ok("gold/T-bills stay in RWA, not TradFi",
+  sectorOf("XAUT") === "RWA" && sectorOf("PAXG") === "RWA" && sectorOf("BUIDL") === "RWA");
+ok("no Fan Token sector padded from one coin (CHZ stays NFT & Metaverse)",
+  !sectors.some(s => /fan/i.test(s.name)) && sectorOf("CHZ") === "NFT & Metaverse");
+ok("total mapped unchanged by the split (1,092)", total === 1092);
 
 // Real cap-weighted implementation (indicators.js), 20% per-coin cap
 const skewed = [{ w: 1000, h1: 50 }, { w: 1, h1: 0 }, { w: 1, h1: 0 }, { w: 1, h1: 0 }, { w: 1, h1: 0 }];
@@ -58,6 +74,9 @@ ok("sector: simulated fallback stays labeled",
 ok("sector: coin claim matches shipped map (1,092)",
   secRegion.includes('"1,092", "Coins mapped"') &&
   !secRegion.includes("1,000+"));
+ok("sector: sector-count claims match shipped map (26)",
+  secRegion.includes('"26", "Sectors"') && secRegion.includes("26 sectors") &&
+  !toolsSrc.includes("25 sectors") && !toolsSrc.includes('"25", "Sectors"'));
 ok("sector: refresh timer uses every() teardown",
   secRegion.includes("every(el, 1000,"));
 

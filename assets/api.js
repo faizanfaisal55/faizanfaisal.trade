@@ -975,7 +975,14 @@
    * demo rows only if never succeeded. Default symbols: 10 majors. */
   const HERO_ORDER = ["bybit", "okx", "binance"];
   const heroLastGood = new Map();   /* symbol -> result */
-  const heroPreferred = new Map();  /* symbol -> venue */
+  const heroPreferred = new Map();  /* symbol -> venue (persisted: sticky
+     across reloads so funding/OI/volume scale does not silently jump) */
+  try {
+    const saved = JSON.parse((typeof localStorage !== "undefined" &&
+      localStorage.getItem("fft_hero_venue")) || "null");
+    if (saved && saved.symbol && HERO_ORDER.includes(saved.venue))
+      heroPreferred.set(saved.symbol, saved.venue);
+  } catch (e) {}
   const okxCtVal = new Map();       /* instId -> {ctVal, ctValCcy} */
   let stripLastGood = null;         /* {key, rows, venue, ts} */
   let stripPreferred = null;
@@ -1148,6 +1155,9 @@
           const result = await HERO_FETCHERS[venue](symbol, timeoutMs);
           heroLastGood.set(symbol, result);
           heroPreferred.set(symbol, venue);
+          try { if (typeof localStorage !== "undefined")
+            localStorage.setItem("fft_hero_venue",
+              JSON.stringify({ symbol, venue })); } catch (e) {}
           persistSet("hero:" + symbol, result);
           return label(result, venue, "heroFeed");
         } catch (e) { /* next venue; first success wins */ }

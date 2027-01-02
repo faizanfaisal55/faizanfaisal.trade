@@ -1,7 +1,7 @@
 /*
  * Faizan Faisal Trades — sector mapping for the crypto terminal (v4).
  *
- * 1092 coins across 25 sectors. Generated 2027-01-01 by merging the
+ * 1092 coins across 26 sectors. Generated 2027-01-01 by merging the
  * previous hand-maintained map (editorial assignment wins) with
  * CoinGecko public category membership (top 250 per category by
  * market cap; categories: layer-1, layer-2, meme-token,
@@ -12,6 +12,11 @@
  * decentralized-exchange, lending-borrowing, yield-aggregator,
  * cross-chain-communication, wallets, data-availability, socialfi,
  * move-to-earn + healthcare, bitcoin-ecosystem, solana-ecosystem).
+ * v4.5 taxonomy split: tokenized equities/ETFs (xStocks *X, Backed
+ * *B, Ondo Global Markets *ON tickers already in the map) moved out
+ * of RWA / Solana Ecosystem into "TradFi" (17 coins). Gold, T-bills
+ * and other real-world assets stay in RWA. No Fan Token sector: only
+ * one genuine fan token (CHZ) is mapped, too few for an honest sector.
  * Functional sectors claim coins before generic Layer 1 / ecosystem
  * sectors; each coin sits in exactly ONE sector. Stablecoins,
  * wrapped duplicates and leveraged tokens are excluded; new
@@ -146,19 +151,29 @@
         { s: "ONDO", w: 0.6834 }, { s: "JAAA", w: 0.6522 }, { s: "EUTBL", w: 0.4615 }, { s: "HASH", w: 0.4016 }, 
         { s: "KAU", w: 0.3088 }, { s: "OUSG", w: 0.281 }, { s: "YLDS", w: 0.2782 }, { s: "SAFO", w: 0.2771 }, 
         { s: "ONYC", w: 0.2554 }, { s: "PC0000031", w: 0.2275 }, { s: "USAT", w: 0.2136 }, { s: "NOPAL", w: 0.1785 }, 
-        { s: "USTBL", w: 0.1748 }, { s: "PC0000033", w: 0.1625 }, { s: "NVDAB", w: 0.1595 }, { s: "KAG", w: 0.1574 }, 
-        { s: "NVDAX", w: 0.1515 }, { s: "FDIT", w: 0.1515 }, { s: "PC0000097", w: 0.134 }, { s: "CARDS", w: 0.1332 }, 
-        { s: "ZBCN", w: 0.131 }, { s: "SPCXB", w: 0.1216 }, { s: "CRCLB", w: 0.1201 }, { s: "MPL", w: 0.12 }, 
+        { s: "USTBL", w: 0.1748 }, { s: "PC0000033", w: 0.1625 }, { s: "KAG", w: 0.1574 }, 
+        { s: "FDIT", w: 0.1515 }, { s: "PC0000097", w: 0.134 }, { s: "CARDS", w: 0.1332 }, 
+        { s: "ZBCN", w: 0.131 }, { s: "SPCXB", w: 0.1216 }, { s: "MPL", w: 0.12 }, 
         { s: "PC0000085", w: 0.1194 }, { s: "THBILL", w: 0.1174 }, { s: "PC0000023", w: 0.1145 }, { s: "ALFW", w: 0.1143 }, 
-        { s: "STAC", w: 0.1071 }, { s: "PC0000015", w: 0.106 }, { s: "MSTRX", w: 0.1033 }, { s: "XAUT0", w: 0.1028 }, 
-        { s: "PC0000077", w: 0.1 }, { s: "CRCLX", w: 0.099 }, { s: "GBPSAFO", w: 0.0941 }, { s: "STRCX", w: 0.0897 }, 
-        { s: "SPYX", w: 0.0872 }, { s: "SPCXX", w: 0.0869 }, { s: "PC0000049", w: 0.0864 }, { s: "PC0000019", w: 0.08 }, 
-        { s: "QQQX", w: 0.0786 }, { s: "PC0000101", w: 0.0767 }, { s: "ACRED", w: 0.0767 }, { s: "VBILL", w: 0.0735 }, 
-        { s: "GGBR", w: 0.0733 }, { s: "GOOGLB", w: 0.0695 }, { s: "USDON", w: 0.0682 }, { s: "GOOGLX", w: 0.0661 }, 
-        { s: "IVVON", w: 0.0625 }, { s: "XAUM", w: 0.0619 }, { s: "TSLAX", w: 0.0616 }, { s: "CPOOL", w: 0.06 }, 
+        { s: "STAC", w: 0.1071 }, { s: "PC0000015", w: 0.106 }, { s: "XAUT0", w: 0.1028 }, 
+        { s: "PC0000077", w: 0.1 }, { s: "GBPSAFO", w: 0.0941 }, { s: "STRCX", w: 0.0897 }, 
+        { s: "SPCXX", w: 0.0869 }, { s: "PC0000049", w: 0.0864 }, { s: "PC0000019", w: 0.08 }, 
+        { s: "PC0000101", w: 0.0767 }, { s: "ACRED", w: 0.0767 }, { s: "VBILL", w: 0.0735 }, 
+        { s: "GGBR", w: 0.0733 }, { s: "USDON", w: 0.0682 }, 
+        { s: "XAUM", w: 0.0619 }, { s: "CPOOL", w: 0.06 }, 
         { s: "PROPC", w: 0.05 }, { s: "NXRA", w: 0.04 }, { s: "POLYX", w: 0.03 }, { s: "HIFI", w: 0.03 }, 
         { s: "CFG", w: 0.0223 }, { s: "USUAL", w: 0.0194 }, { s: "TRU", w: 0.01 }, { s: "RIO", w: 0.01 }, 
         { s: "BOSON", w: 0.01 }, { s: "CHEX", w: 0.01 }, { s: "GFI", w: 0.01 }, { s: "TOKEN", w: 0.01 }
+      ]
+    },
+    {
+      name: "TradFi",
+      coins: [
+        { s: "NVDAB", w: 0.1595 }, { s: "NVDAX", w: 0.1515 }, { s: "CRCLB", w: 0.1201 }, { s: "MSTRX", w: 0.1033 },
+        { s: "CRCLX", w: 0.099 }, { s: "SPYX", w: 0.0872 }, { s: "QQQX", w: 0.0786 }, { s: "GOOGLB", w: 0.0695 },
+        { s: "GOOGLX", w: 0.0661 }, { s: "IVVON", w: 0.0625 }, { s: "TSLAX", w: 0.0616 }, { s: "CRCLON", w: 0.0578 },
+        { s: "SPYON", w: 0.0575 }, { s: "BLKGRWON", w: 0.0507 }, { s: "QQQON", w: 0.0458 }, { s: "NVDAON", w: 0.0362 },
+        { s: "MAG7XON", w: 0.0337 }
       ]
     },
     {
@@ -425,13 +440,13 @@
         { s: "BORG", w: 0.1044 }, { s: "BC", w: 0.0976 }, { s: "BAT", w: 0.0967 }, { s: "JTO", w: 0.0956 }, 
         { s: "CHFAU", w: 0.0936 }, { s: "FIDA", w: 0.08 }, { s: "SAMO", w: 0.08 }, { s: "MOTHER", w: 0.08 }, 
         { s: "JLUSDGO", w: 0.076 }, { s: "2Z", w: 0.0699 }, { s: "SKR", w: 0.0666 }, { s: "USDU", w: 0.0622 }, 
-        { s: "ORCA", w: 0.0613 }, { s: "CRCLON", w: 0.0578 }, { s: "SPYON", w: 0.0575 }, { s: "META", w: 0.0574 }, 
-        { s: "SOETH", w: 0.056 }, { s: "BRSRV", w: 0.0508 }, { s: "BLKGRWON", w: 0.0507 }, { s: "SIGMA", w: 0.05 }, 
-        { s: "STEP", w: 0.05 }, { s: "STONK", w: 0.0488 }, { s: "BRZ", w: 0.0478 }, { s: "QQQON", w: 0.0458 }, 
+        { s: "ORCA", w: 0.0613 }, { s: "META", w: 0.0574 }, 
+        { s: "SOETH", w: 0.056 }, { s: "BRSRV", w: 0.0508 }, { s: "SIGMA", w: 0.05 }, 
+        { s: "STEP", w: 0.05 }, { s: "STONK", w: 0.0488 }, { s: "BRZ", w: 0.0478 }, 
         { s: "ARX", w: 0.0438 }, { s: "CHIP", w: 0.0437 }, { s: "PRIZE", w: 0.0435 }, { s: "HOME", w: 0.0408 }, 
         { s: "SLND", w: 0.04 }, { s: "MANEKI", w: 0.04 }, { s: "XBTC", w: 0.0384 }, { s: "WXRP", w: 0.0376 }, 
-        { s: "JELLYJELLY", w: 0.0366 }, { s: "NVDAON", w: 0.0362 }, { s: "RIF", w: 0.0352 }, { s: "ORE", w: 0.0351 }, 
-        { s: "ANTX", w: 0.0346 }, { s: "MXSOL", w: 0.0345 }, { s: "CX", w: 0.0342 }, { s: "MAG7XON", w: 0.0337 }, 
+        { s: "JELLYJELLY", w: 0.0366 }, { s: "RIF", w: 0.0352 }, { s: "ORE", w: 0.0351 }, 
+        { s: "ANTX", w: 0.0346 }, { s: "MXSOL", w: 0.0345 }, { s: "CX", w: 0.0342 }, 
         { s: "MNGO", w: 0.0334 }, { s: "FIGHT", w: 0.0311 }, { s: "BIO", w: 0.0299 }, { s: "GIGA", w: 0.0132 }, 
         { s: "TNSR", w: 0.01 }, { s: "ZEUS", w: 0.01 }, { s: "PONKE", w: 0.01 }, { s: "RETARDIO", w: 0.01 }, 
         { s: "ATLAS", w: 0.01 }, { s: "WEN", w: 0.01 }, { s: "FWOG", w: 0.01 }, { s: "POLIS", w: 0.01 }

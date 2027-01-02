@@ -1,5 +1,40 @@
 # Parity Checklist — Faizan Faisal Trades v4 vs alifaisal.trade
 
+## v4.5 status — 2027-01-02 (demo-impression polish, better-than-reference bar)
+
+- [x] Drawing tools 5 -> 36 genuinely working (lines/channels/shapes/
+  Fib/Gann/measure/position/annotations), grouped toolbar, selection,
+  drag-edit, undo/redo, per-symbol persistence; 118 geometry tests
+- [x] Heatmap archive: localStorage depth snapshots across reloads
+  (~2.5h at 12s, 72h prune, gaps blank, never interpolated)
+- [x] Sector taxonomy: TradFi sector added (26 sectors, 1,092 coins);
+  Fan Token honestly omitted (only 1 genuine mapped coin); defaults
+  aligned (24H sort, ecosystems hidden with toggle); stale-cache
+  banner on cached first paint
+- [x] Fonts verified from reference CSS: Archivo Expanded headings,
+  Inter UI/buttons/nav, JetBrains Mono numbers; UI font swap applied
+- [x] Accuracy blockers fixed: null-safe fin() everywhere in tools
+  (takerBuy null no longer fabricates all-sell delta), tri-state
+  confluence/coin-report votes (missing never bearish), empty-klines
+  guards, VP period truncation cap + warning, sector null handling,
+  hero ladder/price same-snapshot sync, sticky truthful venue label,
+  top-50 smoothed bid/ask %, RSI preview shows real RSI, VP POC
+  labeled with period/source, guides filter counts sum to total,
+  position calculator leverage clamp/liquidation direction/risk warning
+- [x] Demo honesty: partner claims gated on partnerIsPlaceholder
+  (no fake official-partner/referral presentation), Discord button
+  hidden until real URL, canonical points at live URL, corrections
+  record updated
+- [x] Version 4.5 everywhere (config, footer, ?v=4.5 assets, README);
+  454 tests passing
+
+Still open: real partner UID verification + backend/admin, real
+referral URL/code + Discord URL + support mailbox (config inputs
+needed), domain registration/connect, geo relay, drawing templates,
+24/7 heatmap/depth archive beyond on-device recording, history
+routing (deferred until custom domain), Fan Token sector (insufficient
+mapped coins).
+
 ## v4.4 status — 2027-01-02 (polish pass after fresh comparison)
 
 - [x] Hero terrain behind full headline: back-left/back-right peaks,

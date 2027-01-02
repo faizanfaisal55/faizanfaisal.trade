@@ -19,21 +19,26 @@
 
   /* ---------------- formatting ---------------- */
   const fmt = (n, d) => {
-    if (n === null || n === undefined || !isFinite(n)) return "—";
+    if (n === null || n === undefined || !fin(n)) return "—";
     const a = Math.abs(n);
-    const dec = d !== undefined ? d : a >= 1000 ? 0 : a >= 10 ? 2 : a >= 0.1 ? 4 : 8;
+    const dec = d !== undefined ? d : a >= 100 ? 1 : a >= 10 ? 2 : a >= 0.1 ? 4 : 8;
     return (+n).toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
   };
-  const pct = (n, d) => (n === null || n === undefined || !isFinite(n)) ? "—"
+  const pct = (n, d) => (n === null || n === undefined || !fin(n)) ? "—"
     : (n >= 0 ? "+" : "") + (+n).toFixed(d === undefined ? 2 : d) + "%";
-  const usd = n => (n === null || n === undefined || !isFinite(n)) ? "—"
+  const usd = n => (n === null || n === undefined || !fin(n)) ? "—"
     : (n < 0 ? "-$" : "$") + CH.fmtCompact(Math.abs(n));
-  const cls = n => n === null || n === undefined || !isFinite(n) ? "" : n >= 0 ? "pos" : "neg";
+  const cls = n => n === null || n === undefined || !fin(n) ? "" : n >= 0 ? "pos" : "neg";
   const esc = s => String(s === null || s === undefined ? "" : s)
     .replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const tstr = ts => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const dstr = ts => new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" });
   const dtstr = ts => dstr(ts) + " " + tstr(ts);
+  /* Null-safe finite check: global isFinite on null / empty string is
+     both true, which silently turned missing values into 0 (takerBuy,
+     sector changes, votes). fin() accepts numbers/numeric strings. */
+  const fin = v => (typeof v === "number" ||
+    (typeof v === "string" && v.trim() !== "")) && Number.isFinite(+v);
 
   const TFS = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M"];
   const TF_MS = { "1m": 6e4, "3m": 18e4, "5m": 3e5, "15m": 9e5, "30m": 18e5, "1h": 36e5,
@@ -51,7 +56,7 @@
     out[period - 1] = prev;
     const k = 2 / (period + 1);
     for (let i = period; i < values.length; i++) {
-      if (!isFinite(values[i])) { out[i] = prev; continue; }
+      if (!fin(values[i])) { out[i] = prev; continue; }
       prev = values[i] * k + prev * (1 - k);
       out[i] = prev;
     }
@@ -137,7 +142,7 @@
       const a = Math.max(0, Math.floor((c.low - lo) / step));
       const b = Math.min(rows - 1, Math.floor((c.high - lo) / step));
       const share = c.volume / (b - a + 1);
-      const buyShare = c.volume > 0 && isFinite(c.takerBuy) ? Math.min(1, Math.max(0, c.takerBuy / c.volume)) : 0.5;
+      const buyShare = c.volume > 0 && fin(c.takerBuy) ? Math.min(1, Math.max(0, c.takerBuy / c.volume)) : 0.5;
       for (let i = a; i <= b; i++) { vol[i] += share; buy[i] += share * buyShare; }
     }
     const total = vol.reduce((x, y) => x + y, 0);
@@ -234,13 +239,13 @@
     return { wt1, wt2, moneyFlow, dots };
   }
   const medianL = a => {
-    const v = a.filter(isFinite).slice().sort((x, y) => x - y);
+    const v = a.filter(fin).slice().sort((x, y) => x - y);
     if (!v.length) return null;
     const m = Math.floor(v.length / 2);
     return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
   };
   function capWeighted(items, key, weightOf, cap) {
-    const rows = items.filter(x => isFinite(x[key]));
+    const rows = items.filter(x => fin(x[key]));
     if (!rows.length) return null;
     let ws = rows.map(x => Math.max(0, weightOf(x) || 0));
     if (ws.every(w => w === 0)) ws = rows.map(() => 1);
@@ -261,14 +266,14 @@
     return rows.reduce((a, x, i) => a + (ws[i] / tot) * x[key], 0);
   }
   const barStatsL = klines => klines.map(c => {
-    const buy = isFinite(c.takerBuy) ? c.takerBuy : null;
+    const buy = fin(c.takerBuy) ? c.takerBuy : null;
     const delta = buy === null ? null : 2 * buy - c.volume;
     return { time: c.time, volume: c.volume, buyVol: buy,
       sellVol: buy === null ? null : c.volume - buy, delta,
       pctDelta: delta === null || !c.volume ? null : delta / c.volume * 100 };
   });
-  const lastVal = arr => { for (let i = arr.length - 1; i >= 0; i--) if (isFinite(arr[i])) return arr[i]; return null; };
-  const prevVal = arr => { let seen = 0; for (let i = arr.length - 1; i >= 0; i--) if (isFinite(arr[i])) { if (++seen === 2) return arr[i]; } return null; };
+  const lastVal = arr => { for (let i = arr.length - 1; i >= 0; i--) if (fin(arr[i])) return arr[i]; return null; };
+  const prevVal = arr => { let seen = 0; for (let i = arr.length - 1; i >= 0; i--) if (fin(arr[i])) { if (++seen === 2) return arr[i]; } return null; };
 
   /* indicator facade: prefer Builder A's verified impl, else local */
   const ind = {
@@ -282,7 +287,7 @@
     volumeProfile: (k, rows) => normalizeProfile(NEW_IND && I.volumeProfile ? I.volumeProfile(k, rows) : volumeProfileL(k, rows), k),
     swingPivots: (k, m) => normalizePivots(NEW_IND && I.swingPivots ? I.swingPivots(k, { mode: "zigzag", atrMult: m || 2.5 }) : swingPivotsL(k, m), k),
     cipherB: k => normalizeCipher(NEW_IND && I.cipherB ? I.cipherB(k) : cipherBL(k)),
-    median: a => NEW_IND && I.median ? I.median(a.filter(isFinite)) : medianL(a),
+    median: a => NEW_IND && I.median ? I.median(a.filter(fin)) : medianL(a),
     barStats: k => (NEW_IND && I.barStats ? I.barStats(k) : barStatsL(k)).map(s => ({
       time: s.time, volume: s.volume, delta: s.delta,
       buyVol: s.buyVol !== undefined ? s.buyVol : s.buyVolume,
@@ -297,9 +302,9 @@
     if (!vp || !vp.bins || !vp.bins.length) return volumeProfileL(klines || [], 48);
     const bins = vp.bins.map(b => ({
       price: +b.price, volume: +b.volume || 0,
-      low: isFinite(b.low) ? +b.low : +b.price, high: isFinite(b.high) ? +b.high : +b.price,
-      buyVolume: isFinite(b.buyVolume) ? +b.buyVolume : (isFinite(b.buy) ? +b.buy : 0),
-      sellVolume: isFinite(b.sellVolume) ? +b.sellVolume : (isFinite(b.sell) ? +b.sell : 0)
+      low: fin(b.low) ? +b.low : +b.price, high: fin(b.high) ? +b.high : +b.price,
+      buyVolume: fin(b.buyVolume) ? +b.buyVolume : (fin(b.buy) ? +b.buy : 0),
+      sellVolume: fin(b.sellVolume) ? +b.sellVolume : (fin(b.sell) ? +b.sell : 0)
     })).sort((a, b) => a.price - b.price);
     /* fill missing low/high from neighbours */
     bins.forEach((b, i) => {
@@ -308,8 +313,8 @@
     });
     const priceOf = v => v === null || v === undefined ? null : (typeof v === "object" ? +v.price : +v);
     return { bins, poc: vp.poc, vah: vp.vah, val: vp.val,
-      hvn: (vp.hvn || []).map(priceOf).filter(isFinite),
-      lvn: (vp.lvn || []).map(priceOf).filter(isFinite),
+      hvn: (vp.hvn || []).map(priceOf).filter(fin),
+      lvn: (vp.lvn || []).map(priceOf).filter(fin),
       dualPoc: priceOf(vp.dualPoc),
       total: vp.total || bins.reduce((a, b) => a + b.volume, 0) };
   }
@@ -321,7 +326,7 @@
       type: (p.type === "high" || p.kind === "high" || p.isHigh) ? "high" : "low",
       time: p.time || (klines[p.i] ? klines[p.i].time : null),
       provisional: p.provisional !== undefined ? !!p.provisional : p.confirmed === false
-    })).filter(p => isFinite(p.price));
+    })).filter(p => fin(p.price));
   }
   function normalizeCipher(cb) {
     if (!cb) return { wt1: [], wt2: [], moneyFlow: [], dots: [] };
@@ -332,7 +337,7 @@
       dots = (cb.dots || []).map(d => ({
         i: d.i !== undefined ? d.i : d.index,
         up: d.up !== undefined ? !!d.up : (d.side === "buy" || d.type === "buy" || d.bullish)
-      })).filter(d => isFinite(d.i));
+      })).filter(d => fin(d.i));
     }
     return { wt1: cb.wt1 || [], wt2: cb.wt2 || [],
       moneyFlow: cb.moneyFlow || cb.mfi || [], dots };
@@ -350,7 +355,7 @@
   }
   const normK = k => ({ time: +k.time, open: +k.open, high: +k.high, low: +k.low,
     close: +k.close, volume: +k.volume || 0, quoteVolume: +k.quoteVolume || 0,
-    trades: k.trades || 0, takerBuy: isFinite(k.takerBuy) ? +k.takerBuy : null });
+    trades: k.trades || 0, takerBuy: fin(k.takerBuy) ? +k.takerBuy : null });
   async function K(symbol, tf, limit, market, endTime) {
     limit = limit || 300; market = market || "spot";
     const key = ["k", symbol, tf, limit, market, endTime || ""].join("|");
@@ -358,7 +363,7 @@
       let rows;
       if (NEW_API) rows = await A.klines(symbol, tf, limit, { market, endTime });
       else rows = await A.klines(symbol, tf, limit, market === "futures");
-      return (rows || []).map(normK).filter(c => isFinite(c.close) && c.close > 0)
+      return (rows || []).map(normK).filter(c => fin(c.close) && c.close > 0)
         .sort((a, b) => a.time - b.time);
     });
   }
@@ -371,7 +376,7 @@
       const out = (rows || []).map(t => ({ symbol: t.symbol, lastPrice: +t.lastPrice,
         priceChangePercent: +t.priceChangePercent, quoteVolume: +t.quoteVolume || 0,
         highPrice: +t.highPrice, lowPrice: +t.lowPrice }))
-        .filter(t => t.symbol && isFinite(t.lastPrice));
+        .filter(t => t.symbol && fin(t.lastPrice));
       /* Preserve freshness metadata: callers must not label a stale
          last-good ticker set as live (v4.4 sector freshness fix). */
       out.source = rows && rows.source; out.stale = !!(rows && rows.stale);
@@ -424,7 +429,7 @@
     if (!map) return null;
     const v = map.get(symbol) || map.get(symbol.replace(/USDT$/, "")) ||
       map.get(symbol.replace(/^1000/, ""));
-    return isFinite(v) && v > 0 ? v : null;
+    return fin(v) && v > 0 ? v : null;
   };
   async function futuresMeta() {
     return cached("futmeta", 30000, async () => {
@@ -432,7 +437,7 @@
     });
   }
   async function openInterest(symbol) {
-    try { const v = await A.openInterest(symbol); return isFinite(v) ? +v : null; }
+    try { const v = await A.openInterest(symbol); return fin(v) ? +v : null; }
     catch (e) { return null; }
   }
   /* Exact rolling change: price now vs price exactly `hours` ago.
@@ -455,7 +460,7 @@
     if (typeof A.rollingChange === "function") {
       try {
         const v = await A.rollingChange(symbol, hours, { market: market || "spot" });
-        if (isFinite(v)) return +v;
+        if (fin(v)) return +v;
       } catch (e) { /* compute locally */ }
     }
     const { k } = await rollingSeries(symbol, market || "spot", hours);
@@ -482,7 +487,7 @@
   /* One consistent price per screen: live ticker when it agrees with the
      charted candles, else the candle close (demo coherence). */
   const pickPrice = (tickerPrice, candleClose) =>
-    (isFinite(tickerPrice) && isFinite(candleClose) && candleClose > 0 &&
+    (fin(tickerPrice) && fin(candleClose) && candleClose > 0 &&
      Math.abs(tickerPrice / candleClose - 1) < 0.005) ? tickerPrice : candleClose;
 
   /* ---------------- shared UI helpers ---------------- */
@@ -733,19 +738,19 @@
       ticker(symbol, market)
     ]);
     const rows = [];
-    let score = 0;
+    let score = 0, available = 0;
     /* v4.4 accuracy fix: price-vs-EMA/VWAP votes use the LIVE price.
        Using each timeframe's last closed close meant the 1W row could
        vote bullish (old weekly close above yearly VWAP) while the
        live price on screen sat below that VWAP. EMA/OBV/RSI remain
        closed-candle reads. */
-    let livePrice = tick && isFinite(+tick.lastPrice) && +tick.lastPrice > 0
+    let livePrice = tick && fin(+tick.lastPrice) && +tick.lastPrice > 0
       ? +tick.lastPrice : null;
     for (const [tf, anchor] of CONF_TFS) {
       const k = await K(symbol, tf, 520, market);
       const closed = k.slice(0, -1); /* closed-candle reads: no repaint */
-      const c = closes(closed), closedPrice = c[c.length - 1];
-      if (livePrice === null) livePrice = k[k.length - 1].close;
+      const c = closes(closed), closedPrice = c.length ? c[c.length - 1] : null;
+      if (livePrice === null && k.length) livePrice = k[k.length - 1].close;
       const ema200 = lastVal(ind.ema(c, 200));
       const obvArr = ind.obv(closed), obvEma = lastVal(ind.ema(obvArr, 21));
       const rsi = lastVal(ind.rsi(c, 14));
@@ -757,17 +762,30 @@
            obvEma !== null && obvArr[obvArr.length - 1] > obvEma,
            rsi !== null && rsi >= 50,
            vwap !== null && livePrice > vwap];
-      const sub = ind.confluenceScore(checks);
-      score += sub;
-      rows.push({ tf, anchor, price: livePrice, closedPrice, ema200, rsi, vwap, checks, sub,
-        livePrice: k[k.length - 1].close });
+      /* Tri-state: a check whose inputs are missing is unavailable
+         (null), never a bearish vote. Score is out of `available`. */
+      const avail = [fin(livePrice) && fin(ema200),
+        fin(obvArr[obvArr.length - 1]) && fin(obvEma),
+        fin(rsi), fin(livePrice) && fin(vwap)];
+      const tri = checks.map((chk, i) => avail[i] ? !!chk : null);
+      const sub = tri.filter(Boolean).length;
+      const subAvail = avail.filter(Boolean).length;
+      score += sub; available += subAvail;
+      rows.push({ tf, anchor, price: livePrice, closedPrice, ema200, rsi, vwap,
+        checks: tri, sub, subAvail,
+        livePrice: k.length ? k[k.length - 1].close : null });
     }
     const price = pickPrice(tick && tick.lastPrice, livePrice);
-    return { rows, score, price, vwaps };
+    return { rows, score, available, price, vwaps };
   }
-  const verdictOf = score => score >= 15 ? "Strong bullish agreement"
-    : score >= 12 ? "Bullish lean" : score <= 5 ? "Strong bearish agreement"
-    : score <= 8 ? "Bearish lean" : "Mixed / ranging";
+  const verdictOf = (score, available) => {
+    const total = available || 20;
+    if (!total) return "No data";
+    const r = score / total; /* same fractions as 15/12/5/8 of 20 */
+    return r >= 0.75 ? "Strong bullish agreement"
+      : r >= 0.60 ? "Bullish lean" : r <= 0.25 ? "Strong bearish agreement"
+      : r <= 0.40 ? "Bearish lean" : "Mixed / ranging";
+  };
 
   async function buildZones(symbol, market, tf) {
     market = market || "spot"; tf = tf || "4h";
@@ -775,10 +793,12 @@
       K(symbol, tf, 520, market), K(symbol, "4h", 520, market),
       anchoredVwapSet(symbol, market, ["D", "W", "M"]), ticker(symbol, market)
     ]);
-    const c = closes(k), price = pickPrice(tick && tick.lastPrice, c[c.length - 1]);
+    const c = closes(k), price = pickPrice(tick && tick.lastPrice, c.length ? c[c.length - 1] : null);
+    if (!fin(price) || price <= 0)
+      return { price: null, atr: null, klines: k, zones: [], swing: null };
     const atr = lastVal(ind.atr(k, 14)) || price * 0.01;
     const cands = [];
-    const add = (p, src, family, weight) => { if (isFinite(p) && p > 0) cands.push({ price: p, src, family, weight }); };
+    const add = (p, src, family, weight) => { if (fin(p) && p > 0) cands.push({ price: p, src, family, weight }); };
     /* volume profile on lower-TF data (session + naked POCs) */
     const [sessD, sessW] = await Promise.all([
       sessionProfiles(symbol, market, "D", 10), sessionProfiles(symbol, market, "W", 6)
@@ -842,8 +862,8 @@
     /* last two swing highs/lows: price HH + indicator LH = bearish, etc. */
     const piv = swingPivotsL(klines.slice(-90), 1.6);
     const off = klines.length - Math.min(90, klines.length);
-    const highs = piv.filter(p => p.type === "high" && isFinite(series[p.i + off]));
-    const lows = piv.filter(p => p.type === "low" && isFinite(series[p.i + off]));
+    const highs = piv.filter(p => p.type === "high" && fin(series[p.i + off]));
+    const lows = piv.filter(p => p.type === "low" && fin(series[p.i + off]));
     let bear = false, bull = false;
     if (highs.length >= 2) {
       const a = highs[highs.length - 2], b = highs[highs.length - 1];
@@ -925,14 +945,14 @@
           anchoredVwapSet(S.symbol, mkt, ["D", "W", "M"])
         ]);
         if (!alive()) return;
-        const price = pickPrice(tick && tick.lastPrice, k[k.length - 1].close);
+        const price = pickPrice(tick && tick.lastPrice, k.length ? k[k.length - 1].close : null);
         /* CVD from candle delta, anchored */
         const anchorTime = S.cvdAnchor === "week" ? anchorStart("W")
           : S.cvdAnchor === "24h" ? Date.now() - 864e5 : anchorStart("D");
         const cvdOf = series => {
           let acc = 0;
           return series.map(c => {
-            if (c.time >= anchorTime && isFinite(c.takerBuy)) acc += (2 * c.takerBuy - c.volume) * c.close;
+            if (c.time >= anchorTime && fin(c.takerBuy)) acc += (2 * c.takerBuy - c.volume) * c.close;
             return c.time >= anchorTime ? acc : null;
           });
         };
@@ -943,8 +963,8 @@
           cvd = k.map(c => {
             const s = byTime.get(c.time);
             if (c.time >= anchorTime) {
-              if (isFinite(c.takerBuy)) acc += (2 * c.takerBuy - c.volume) * c.close;
-              if (s && isFinite(s.takerBuy)) acc += (2 * s.takerBuy - s.volume) * s.close;
+              if (fin(c.takerBuy)) acc += (2 * c.takerBuy - c.volume) * c.close;
+              if (s && fin(s.takerBuy)) acc += (2 * s.takerBuy - s.volume) * s.close;
             }
             return c.time >= anchorTime ? acc : null;
           });
@@ -978,8 +998,8 @@
         /* bar stats with σ vs prior 60 */
         const stats = ind.barStats(k);
         const zOf = (arr, i) => {
-          const prior = arr.slice(Math.max(0, i - 60), i).filter(isFinite);
-          if (prior.length < 12 || !isFinite(arr[i])) return null;
+          const prior = arr.slice(Math.max(0, i - 60), i).filter(fin);
+          if (prior.length < 12 || !fin(arr[i])) return null;
           const mean = prior.reduce((a, v) => a + v, 0) / prior.length;
           const sd = Math.sqrt(prior.reduce((a, v) => a + (v - mean) ** 2, 0) / prior.length) || 1;
           return (arr[i] - mean) / sd;
@@ -1124,12 +1144,12 @@
           const val = vwaps[p] && vwaps[p].value;
           return idx >= 0
             ? { data: ind.anchoredVwap(vis, idx), color, label: p + " VWAP" }
-            : (isFinite(val) ? null : null);
+            : (fin(val) ? null : null);
         };
         const overlays = [vwapLine("D", "#22d3ee"), vwapLine("W", "#f5b544"), vwapLine("M", "#a78bfa")].filter(Boolean);
         const hlines = ["D", "W", "M"].map(p => {
           const start = anchorStart(p), val = vwaps[p] && vwaps[p].value;
-          return isFinite(val) && vis.findIndex(c => c.time >= start) < 0
+          return fin(val) && vis.findIndex(c => c.time >= start) < 0
             ? { value: val, color: "#64769a", label: p + " VWAP " + CH.fmtPrice(val) } : null;
         }).filter(Boolean);
         drawCandles(out.querySelector("#of-price"), vis, overlays,
@@ -1366,14 +1386,15 @@
 
   const footprintTool = {
     id: "footprint", name: "Advanced OF Chart",
-    tags: ["Footprint", "Liquidity heatmap", "Aggregated CVD", "Drawings"],
-    desc: "Full-window footprint chart — delta, bid×ask or volume per price row, stacked imbalances, liquidity heatmap, aggregated spot+futures CVD, session profile, drawing tools, price alerts and 1/2/4 chart layouts. Green rows are market buying; purple rows are market selling.",
+    tags: ["Footprint", "Liquidity heatmap", "Aggregated CVD", "36 drawing tools"],
+    desc: "Full-window footprint chart — delta, bid×ask or volume per price row, stacked imbalances, liquidity heatmap, aggregated spot+futures CVD, session profile, 36 drawing tools, price alerts and 1/2/4 chart layouts. Green rows are market buying; purple rows are market selling.",
     related: ["order-flow", "volume-profile", "tpo", "confluence-zones"],
-    stats: [["3", "Footprint views"], ["≥3×", "Stacked imbalance rule"], ["1/2/4", "Chart layouts"], ["0", "Installs"]],
+    stats: [["3", "Footprint views"], ["≥3×", "Stacked imbalance rule"], ["36", "Drawing tools"], ["1/2/4", "Chart layouts"]],
     guide: GUIDE("A footprint chart unpacks each candle into price rows: how much aggressive buying (green) and selling (purple) traded at every level. Diagonal imbalances of 3× or more are boxed; three or more in a row form a stacked imbalance (SI) whose line extends until price trades back through it. The amber box is each candle's point of control.",
       ["Buy imbalances stacked upward show aggressive buyers stepping in repeatedly — support until proven otherwise.",
        "Heavy purple selling into a level that refuses to drop suggests absorption by a larger buyer.",
-       "The liquidity heatmap records depth snapshots from the moment you open the tool; earlier depth does not exist in public data, so it is labeled as a live recording.",
+       "The liquidity heatmap records depth snapshots on this device and keeps an archive across reloads (about 2.5 hours at a 12-second cadence, pruned after 72 hours); earlier depth does not exist in public data, gaps where the tool was closed are shown blank, and nothing is interpolated.",
+       "36 drawing tools — lines, channels, shapes, Fibonacci/Gann, measure/position and annotations — with selection, drag-to-move, undo/redo and per-symbol persistence on this device.",
        "Drawings and alerts are saved per symbol on this device. Footprint history is rebuilt from the public trade archive; candles outside the returned tape are marked 'no tape' rather than filled with invented trades."],
       [["Which timeframes?", "Footprints run on 1m–1h. Higher timeframes need a recorded tape (backend) to fill honestly."],
        ["What does SI mean?", "Stacked imbalance: at least three consecutive diagonal imbalances (≥3×) in one candle. The dashed line marks the stack until price revisits it."],
@@ -1384,12 +1405,19 @@
         tf: FP_TFS.includes(ctx.tf) ? ctx.tf : "15m", market: ctx.market || "futures",
         mode: "delta", rowsTarget: 36, layout: 1, tool: "cursor",
         profileMode: "session", cvdSpot: true, cvdFut: true,
+        drawGroup: "Lines", drawColor: "#f5b544", drawWidth: 1.6,
+        showDrawings: true, selectedId: null,
         panes: [{ symbol: ctx.symbol || "BTCUSDT", tf: "15m" },
                 { symbol: "ETHUSDT", tf: "15m" }, { symbol: "SOLUSDT", tf: "15m" },
                 { symbol: "BNBUSDT", tf: "15m" }],
-        heatSnaps: [], heatStart: Date.now(), oiStart: null };
+        heatSnaps: [], heatStart: Date.now(), heatArchivedAt: 0, oiStart: null };
       S.panes[0] = { symbol: S.symbol, tf: S.tf };
-      const drawingsAll = fpStore.load("fft_drawings_v4", {});
+      if (!window.FFT_DRAW) {
+        el.innerHTML = emptyState("Chart module failed to load",
+          "assets/drawings.js did not load, so the Advanced OF Chart cannot start. Reload the page; no data was changed.");
+        return;
+      }
+      const drawingsAll = window.FFT_DRAW.sanitizeDrawings(fpStore.load("fft_drawings_v4", {}));
       const alertsAll = fpStore.load("fft_alerts_v4", {});
       const symId = uid("fp-sym");
       const { out, bar, alive } = mount(el, `
@@ -1400,7 +1428,7 @@
         ${ctlLabel("Rows")}${segHtml("fp-rows", [[24, "Coarse"], [36, "Normal"], [52, "Fine"]], S.rowsTarget)}
         ${ctlLabel("Layout")}${segHtml("fp-layout", [[1, "1"], [2, "2"], [4, "4"]], S.layout)}
         <button class="btn small ghost" id="fp-refresh">Refresh</button>`);
-      wireSymbolPicker(bar, symId, "futures", v => { S.symbol = v; S.panes[0].symbol = v; update(); });
+      wireSymbolPicker(bar, symId, "futures", v => { S.symbol = v; S.panes[0].symbol = v; resetForSymbol(); update(); });
       wireSeg(bar, "fp-tf", v => { S.tf = v; S.panes[0].tf = v; update(); });
       wireSeg(bar, "fp-market", v => { S.market = v; update(); });
       wireSeg(bar, "fp-mode", v => { S.mode = v; update(false); });
@@ -1409,103 +1437,786 @@
       bar.querySelector("#fp-refresh").onclick = () => { cache.clear(); update(); };
 
       const maxCandlesFor = tf => ({ "1m": 36, "3m": 30, "5m": 26, "15m": 18, "30m": 12, "1h": 8 }[tf] || 14);
-      let mainGeom = null, mainData = null, draft = null;
+      let mainGeom = null, mainData = null;
+
+      /* ---------- drawing tools (36) + selection/history ---------- */
+      const DR = window.FFT_DRAW;
+      const drawList = () => drawingsAll[S.symbol] || (drawingsAll[S.symbol] = []);
+      const newId = () => "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      let draft = null;          /* in-progress drawing {type,pts,awaiting} */
+      let hoverPt = null;        /* {t,p,mx,my} for click-click preview */
+      let dragState = null;      /* move / anchor / freehand drag */
+      let pendingText = null;    /* drawing awaiting its label text */
+      const history = DR.createHistory(60);
+      history.record(JSON.stringify(drawList()));
+      const hexA = (hex, a) => {
+        const n = parseInt(String(hex || "#f5b544").slice(1), 16);
+        return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+      };
+      const fmtDur = ms => {
+        ms = Math.abs(ms);
+        const m = Math.round(ms / 60000);
+        if (m < 1) return Math.round(ms / 1000) + "s";
+        if (m < 60) return m + "m";
+        if (m < 1440) return Math.floor(m / 60) + "h " + (m % 60) + "m";
+        return Math.floor(m / 1440) + "d " + Math.floor(m % 1440 / 60) + "h";
+      };
+      const fmtBars = b => b === null || !fin(b) ? "—"
+        : (Math.abs(b) % 1 ? b.toFixed(1) : String(Math.round(b))) + " bars";
+      function saveDrawings(record) {
+        drawingsAll[S.symbol] = drawList().slice(-DR.MAX_PER_SYMBOL);
+        fpStore.save("fft_drawings_v4", drawingsAll);
+        if (record !== false) history.record(JSON.stringify(drawList()));
+      }
+      function commitDrawings() { saveDrawings(); redrawMain(); renderSideLists(); refreshDrawbar(); }
+      function addDrawing(d) {
+        d.id = d.id || newId();
+        d.color = d.color || S.drawColor;
+        d.width = d.width || S.drawWidth;
+        const clean = DR.validateDrawing(d);
+        if (!clean) return null;
+        clean.id = d.id;
+        drawList().push(clean);
+        S.selectedId = clean.id;
+        commitDrawings();
+        return clean;
+      }
+      function deleteSelected() {
+        const list = drawList();
+        const i = list.findIndex(d => d.id === S.selectedId);
+        if (i < 0) return;
+        list.splice(i, 1); S.selectedId = null; commitDrawings();
+      }
+      function restoreHistory(json) {
+        if (json === null) return;
+        try { drawingsAll[S.symbol] = DR.sanitizeDrawings({ [S.symbol]: JSON.parse(json) })[S.symbol] || []; }
+        catch (e) { return; }
+        S.selectedId = null;
+        fpStore.save("fft_drawings_v4", drawingsAll);
+        redrawMain(); renderSideLists(); refreshDrawbar();
+      }
+      /* time <-> x, anchored to real candle times (extrapolates outside) */
+      function timeToX(t, geom) {
+        const cs = geom.candles, tf = TF_MS[S.tf];
+        if (!cs.length) return geom.plot.x;
+        if (t < cs[0].time) return geom.plot.x + (t - cs[0].time) / tf * geom.colW;
+        const last = cs[cs.length - 1];
+        if (t >= last.time + tf) return geom.x(cs.length - 1) + (t - last.time) / tf * geom.colW;
+        const ci = cs.findIndex(c => t >= c.time && t < c.time + tf);
+        return ci >= 0 ? geom.x(ci) + geom.colW * (t - cs[ci].time) / tf
+                       : geom.plot.x + (t - cs[0].time) / tf * geom.colW;
+      }
+      function xToTime(mx, geom) {
+        const cs = geom.candles, tf = TF_MS[S.tf];
+        const pos = (mx - geom.plot.x) / geom.colW, ci = Math.floor(pos);
+        if (!cs.length) return Date.now();
+        if (ci < 0) return cs[0].time + pos * tf;
+        if (ci >= cs.length) return cs[cs.length - 1].time + (pos - (cs.length - 1)) * tf;
+        return cs[ci].time + (pos - ci) * tf;
+      }
+      const pxOf = (pt, geom) => ({ x: timeToX(pt.t, geom), y: geom.y(pt.p) });
 
       function drawDrawings(ctx2, geom) {
         const C = CH.colors();
-        const list = drawingsAll[S.symbol] || [];
-        const px = pt => {
-          const ci = geom.candles.findIndex(c => pt.t >= c.time && pt.t < c.time + TF_MS[S.tf]);
-          const frac = ci >= 0 ? (pt.t - geom.candles[ci].time) / TF_MS[S.tf] : 0;
-          return { x: ci >= 0 ? geom.x(ci) + geom.colW * frac : geom.plot.x, y: geom.y(pt.p) };
-        };
-        const renderOne = d => {
-          ctx2.strokeStyle = "#f5b544"; ctx2.lineWidth = 1.6;
-          if (d.type === "hline") {
-            const yy = geom.y(d.pts[0].p);
-            ctx2.beginPath(); ctx2.moveTo(geom.plot.x, yy); ctx2.lineTo(geom.plot.x + geom.plot.w, yy); ctx2.stroke();
-            ctx2.fillStyle = "#f5b544"; ctx2.font = "600 10.5px 'JetBrains Mono', monospace"; ctx2.textAlign = "left";
-            ctx2.fillText(CH.fmtPrice(d.pts[0].p), geom.plot.x + 6, yy - 4);
-          } else if (d.type === "trendline" && d.pts.length === 2) {
-            const a = px(d.pts[0]), b = px(d.pts[1]);
-            ctx2.beginPath(); ctx2.moveTo(a.x, a.y); ctx2.lineTo(b.x, b.y); ctx2.stroke();
-          } else if (d.type === "rect" && d.pts.length === 2) {
-            const a = px(d.pts[0]), b = px(d.pts[1]);
-            ctx2.fillStyle = "rgba(245,181,68,.12)";
-            ctx2.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
-            ctx2.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
-          } else if (d.type === "fib" && d.pts.length === 2) {
-            const hi = Math.max(d.pts[0].p, d.pts[1].p), lo = Math.min(d.pts[0].p, d.pts[1].p);
-            const up = d.pts[1].p > d.pts[0].p;
-            [0, 0.382, 0.5, 0.618, 0.65, 0.786, 1].forEach(r => {
-              const p = up ? hi - (hi - lo) * r : lo + (hi - lo) * r;
-              const yy = geom.y(p);
-              ctx2.strokeStyle = (r === 0.618 || r === 0.65) ? "#f5b544" : "rgba(148,163,184,.7)";
-              ctx2.beginPath(); ctx2.moveTo(geom.plot.x, yy); ctx2.lineTo(geom.plot.x + geom.plot.w, yy); ctx2.stroke();
-              ctx2.fillStyle = ctx2.strokeStyle; ctx2.font = "600 10px 'JetBrains Mono', monospace"; ctx2.textAlign = "left";
-              ctx2.fillText((r * 100).toFixed(1) + "% " + CH.fmtPrice(p), geom.plot.x + 6, yy - 3);
-            });
+        const plot = geom.plot;
+        const P = d => d.pts.map(q => pxOf(q, geom));
+        function seg(a, b, color, width, dash) {
+          ctx2.strokeStyle = color; ctx2.lineWidth = width || 1.6;
+          ctx2.setLineDash(dash || []);
+          ctx2.beginPath(); ctx2.moveTo(a.x, a.y); ctx2.lineTo(b.x, b.y); ctx2.stroke();
+          ctx2.setLineDash([]);
+        }
+        function poly(pts, color, width, dash, close, fill) {
+          if (pts.length < 2) return;
+          ctx2.beginPath();
+          pts.forEach((q, i) => i ? ctx2.lineTo(q.x, q.y) : ctx2.moveTo(q.x, q.y));
+          if (close) ctx2.closePath();
+          if (fill) { ctx2.fillStyle = fill; ctx2.fill(); }
+          ctx2.strokeStyle = color; ctx2.lineWidth = width || 1.6;
+          ctx2.setLineDash(dash || []); ctx2.stroke(); ctx2.setLineDash([]);
+        }
+        function label(text, x, y, color, align) {
+          ctx2.font = "600 10.5px 'JetBrains Mono', monospace";
+          ctx2.textAlign = align || "left";
+          const w = ctx2.measureText(text).width;
+          const bx = align === "center" ? x - w / 2 - 4 : align === "right" ? x - w - 8 : x - 4;
+          ctx2.fillStyle = "rgba(8,10,16,.78)";
+          ctx2.fillRect(bx, y - 11, w + 8, 15);
+          ctx2.fillStyle = color || "#e2e8f0";
+          ctx2.fillText(text, x, y);
+        }
+        function diamond(q, color, r) {
+          ctx2.fillStyle = color; ctx2.beginPath();
+          ctx2.moveTo(q.x, q.y - r); ctx2.lineTo(q.x + r, q.y);
+          ctx2.lineTo(q.x, q.y + r); ctx2.lineTo(q.x - r, q.y);
+          ctx2.closePath(); ctx2.fill();
+        }
+        const hLineAt = (p, color, width, dash, x0) =>
+          seg({ x: x0 === undefined ? plot.x : x0, y: geom.y(p) },
+              { x: plot.x + plot.w, y: geom.y(p) }, color, width, dash);
+
+        function renderOne(d, isDraft) {
+          const color = d.color || "#f5b544", wdt = d.width || 1.6;
+          const pts = P(d), a = pts[0], b = pts[1];
+          ctx2.lineJoin = "round"; ctx2.lineCap = "round";
+          switch (d.type) {
+            case "trendline": if (b) seg(a, b, color, wdt); break;
+            case "ray": case "extended": {
+              if (!b) break;
+              const cl = DR.clipLine(a, b, plot, d.type === "ray" ? "ray" : "line");
+              if (cl) seg(cl[0], cl[1], color, wdt);
+              break;
+            }
+            case "hline":
+              hLineAt(d.pts[0].p, color, wdt);
+              label(CH.fmtPrice(d.pts[0].p), plot.x + 6, a.y - 5, color);
+              break;
+            case "hray":
+              seg(a, { x: plot.x + plot.w, y: a.y }, color, wdt);
+              label(CH.fmtPrice(d.pts[0].p), Math.max(plot.x + 6, a.x + 6), a.y - 5, color);
+              break;
+            case "vline":
+              seg({ x: a.x, y: plot.y }, { x: a.x, y: plot.y + plot.h }, color, wdt);
+              label(dtstr(d.pts[0].t), a.x + 5, plot.y + 14, color);
+              break;
+            case "cross":
+              hLineAt(d.pts[0].p, color, wdt);
+              seg({ x: a.x, y: plot.y }, { x: a.x, y: plot.y + plot.h }, color, wdt);
+              label(CH.fmtPrice(d.pts[0].p) + " · " + dtstr(d.pts[0].t), a.x + 7, a.y - 6, color);
+              break;
+            case "infoline": {
+              if (!b) break;
+              seg(a, b, color, wdt);
+              const m = DR.measureStats(d.pts[0], d.pts[1], TF_MS[S.tf]);
+              label(`${m.dPrice >= 0 ? "+" : ""}${CH.fmtPrice(m.dPrice)} (${pct(m.dPct)}) · ${fmtBars(m.bars)}`,
+                (a.x + b.x) / 2, (a.y + b.y) / 2 - 8, color, "center");
+              break;
+            }
+            case "channel": {
+              if (pts.length < 3) { if (b) seg(a, b, color, wdt, [5, 4]); break; }
+              const ch = DR.channelLines(d.pts[0], d.pts[1], d.pts[2]);
+              const e1 = ch.edge1.map(q => pxOf(q, geom)), e2 = ch.edge2.map(q => pxOf(q, geom));
+              poly([e1[0], e1[1], e2[1], e2[0]], color, wdt, null, true, hexA(color, 0.08));
+              const mid = ch.mid.map(q => pxOf(q, geom));
+              seg(mid[0], mid[1], color, 1, [4, 4]);
+              break;
+            }
+            case "regression": {
+              if (!b) break;
+              const reg = DR.regressionChannel(geom.candles, d.pts[0].t, d.pts[1].t);
+              if (!reg) {
+                ctx2.strokeStyle = color; ctx2.setLineDash([5, 4]); ctx2.lineWidth = 1.2;
+                ctx2.strokeRect(Math.min(a.x, b.x), plot.y + 6, Math.abs(b.x - a.x), 26);
+                ctx2.setLineDash([]);
+                label("Regression: need ≥3 closes in range", Math.min(a.x, b.x) + 6, plot.y + 24, color);
+                break;
+              }
+              const x0 = timeToX(reg.from, geom), x1 = timeToX(reg.to, geom);
+              const lineAt = k => [{ x: x0, y: geom.y(reg.at(reg.from) + k * reg.sigma) },
+                                   { x: x1, y: geom.y(reg.at(reg.to) + k * reg.sigma) }];
+              const up1 = lineAt(1), dn1 = lineAt(-1);
+              poly([up1[0], up1[1], dn1[1], dn1[0]], hexA(color, 0.5), 1, null, true, hexA(color, 0.07));
+              seg(lineAt(0)[0], lineAt(0)[1], color, wdt);
+              seg(up1[0], up1[1], color, 1); seg(dn1[0], dn1[1], color, 1);
+              seg(lineAt(2)[0], lineAt(2)[1], hexA(color, 0.55), 1, [4, 4]);
+              seg(lineAt(-2)[0], lineAt(-2)[1], hexA(color, 0.55), 1, [4, 4]);
+              const slopeBar = reg.slope * TF_MS[S.tf];
+              label(`Reg n=${reg.n} σ=${CH.fmtPrice(reg.sigma)} slope/bar ${slopeBar >= 0 ? "+" : ""}${CH.fmtPrice(slopeBar)}`,
+                Math.min(x0, x1) + 6, plot.y + 16, color);
+              break;
+            }
+            case "pitchfork": {
+              if (pts.length < 3) { if (b) seg(a, b, color, wdt, [5, 4]); break; }
+              const pf = DR.pitchforkLines(d.pts[0], d.pts[1], d.pts[2]);
+              const m = pf.median.map(q => pxOf(q, geom));
+              const tb = pf.tineB.map(q => pxOf(q, geom)), tc = pf.tineC.map(q => pxOf(q, geom));
+              poly([tb[0], tb[1], tc[1], tc[0]], hexA(color, 0.4), 1, null, true, hexA(color, 0.06));
+              seg(m[0], m[1], color, wdt); seg(tb[0], tb[1], color, wdt); seg(tc[0], tc[1], color, wdt);
+              seg(pts[1], pts[2], hexA(color, 0.6), 1, [4, 4]);
+              break;
+            }
+            case "rect": {
+              if (!b) break;
+              const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+              ctx2.fillStyle = hexA(color, 0.12);
+              ctx2.fillRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+              ctx2.strokeStyle = color; ctx2.lineWidth = wdt;
+              ctx2.strokeRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+              const m = DR.measureStats(d.pts[0], d.pts[1], TF_MS[S.tf]);
+              label(`${pct(m.dPct)} · ${fmtBars(m.bars)}`, x + 6, y + 15, color);
+              break;
+            }
+            case "ellipse": {
+              if (!b) break;
+              ctx2.beginPath();
+              ctx2.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2,
+                Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2, 0, 0, Math.PI * 2);
+              ctx2.fillStyle = hexA(color, 0.10); ctx2.fill();
+              ctx2.strokeStyle = color; ctx2.lineWidth = wdt; ctx2.stroke();
+              break;
+            }
+            case "triangle":
+              if (pts.length >= 2) poly(pts, color, wdt, pts.length < 3 ? [5, 4] : null,
+                pts.length === 3, pts.length === 3 ? hexA(color, 0.10) : null);
+              break;
+            case "arc": {
+              if (pts.length < 3) { poly(pts, color, wdt, [5, 4]); break; }
+              const circ = DR.circumcircle(pts[0], pts[1], pts[2]);
+              if (!circ) { poly(pts, color, wdt); break; }
+              const ang = q => Math.atan2(q.y - circ.cy, q.x - circ.cx);
+              const a0 = ang(pts[0]), a1 = ang(pts[1]), a2 = ang(pts[2]);
+              const norm = x => (x % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+              const ccwPasses = norm(a1 - a0) <= norm(a2 - a0);
+              ctx2.beginPath();
+              ctx2.arc(circ.cx, circ.cy, circ.r, a0, a2, !ccwPasses);
+              ctx2.strokeStyle = color; ctx2.lineWidth = wdt; ctx2.stroke();
+              break;
+            }
+            case "curve": {
+              if (pts.length < 3) { poly(pts, color, wdt, [5, 4]); break; }
+              seg(pts[0], pts[1], hexA(color, 0.45), 1, [3, 4]);
+              seg(pts[1], pts[2], hexA(color, 0.45), 1, [3, 4]);
+              ctx2.beginPath(); ctx2.moveTo(pts[0].x, pts[0].y);
+              ctx2.quadraticCurveTo(pts[1].x, pts[1].y, pts[2].x, pts[2].y);
+              ctx2.strokeStyle = color; ctx2.lineWidth = wdt; ctx2.stroke();
+              break;
+            }
+            case "path": poly(pts, color, wdt, isDraft ? [6, 4] : null); break;
+            case "brush": poly(pts, color, wdt * 1.5); break;
+            case "highlighter": poly(pts, hexA(color, 0.28), Math.max(9, wdt * 6)); break;
+            case "fib": {
+              if (!b) break;
+              const levels = DR.fibRetracement(d.pts[0], d.pts[1]);
+              const gp = levels.filter(l => l.r === 0.618 || l.r === 0.65);
+              ctx2.fillStyle = hexA(color, 0.13);
+              ctx2.fillRect(plot.x, Math.min(geom.y(gp[0].p), geom.y(gp[1].p)),
+                plot.w, Math.abs(geom.y(gp[0].p) - geom.y(gp[1].p)));
+              seg(a, b, hexA(color, 0.5), 1, [3, 4]);
+              levels.forEach(l => {
+                const hot = l.r === 0.618 || l.r === 0.65;
+                hLineAt(l.p, hot ? color : "rgba(148,163,184,.65)", hot ? wdt : 1);
+                label((l.r * 100).toFixed(1) + "% " + CH.fmtPrice(l.p),
+                  plot.x + 6, geom.y(l.p) - 3, hot ? color : "#94a3b8");
+              });
+              break;
+            }
+            case "fibext": {
+              if (pts.length < 3) { poly(pts, color, wdt, [5, 4]); break; }
+              poly(pts, hexA(color, 0.55), 1, [3, 4]);
+              DR.fibExtension(d.pts[0], d.pts[1], d.pts[2]).forEach(l => {
+                const hot = l.r === 1.618 || l.r === 1;
+                hLineAt(l.p, hot ? color : "rgba(148,163,184,.65)", hot ? wdt : 1, null, pts[2].x);
+                label((l.r * 100).toFixed(1) + "% " + CH.fmtPrice(l.p),
+                  Math.max(plot.x + 6, pts[2].x + 6), geom.y(l.p) - 3, hot ? color : "#94a3b8");
+              });
+              break;
+            }
+            case "fibtime": {
+              if (!b) break;
+              seg(a, b, hexA(color, 0.55), 1, [3, 4]);
+              DR.fibTimeZones(d.pts[0], d.pts[1]).forEach(z => {
+                const x = timeToX(z.t, geom);
+                if (x < plot.x || x > plot.x + plot.w) return;
+                seg({ x, y: plot.y }, { x, y: plot.y + plot.h },
+                  z.n === 0 ? color : "rgba(148,163,184,.55)", z.n === 0 ? wdt : 1);
+                label(String(z.n), x + 3, plot.y + 14, color);
+              });
+              break;
+            }
+            case "fibfan": {
+              if (!b) break;
+              seg(a, b, hexA(color, 0.45), 1, [3, 4]);
+              DR.fibFan(d.pts[0], d.pts[1]).forEach(f => {
+                const through = pxOf(f.through, geom);
+                const cl = DR.clipLine(a, through, plot, "ray");
+                if (cl) seg(cl[0], cl[1], color, wdt);
+                label((f.r * 100).toFixed(1) + "%", through.x + 5, through.y - 4, color);
+              });
+              break;
+            }
+            case "fibarcs": {
+              if (!b) break;
+              const r = Math.hypot(b.x - a.x, b.y - a.y);
+              const dir = Math.atan2(b.y - a.y, b.x - a.x);
+              [0.382, 0.5, 0.618, 0.786, 1].forEach(k => {
+                ctx2.beginPath();
+                ctx2.arc(a.x, a.y, r * k, dir - Math.PI / 2, dir + Math.PI / 2);
+                ctx2.strokeStyle = k === 0.618 ? color : "rgba(148,163,184,.7)";
+                ctx2.lineWidth = k === 0.618 ? wdt : 1; ctx2.stroke();
+                label((k * 100).toFixed(1) + "%", a.x + Math.cos(dir) * r * k + 4,
+                  a.y + Math.sin(dir) * r * k - 4, color);
+              });
+              seg(a, b, hexA(color, 0.5), 1, [3, 4]);
+              break;
+            }
+            case "gannfan": {
+              if (!b) break;
+              const vx = b.x - a.x, vy = b.y - a.y;
+              DR.GANN_RATIOS.forEach(([tu, pu]) => {
+                const through = { x: a.x + vx * tu, y: a.y + vy * pu };
+                const cl = DR.clipLine(a, through, plot, "ray");
+                if (!cl) return;
+                const hot = tu === 1 && pu === 1;
+                seg(cl[0], cl[1], hot ? color : "rgba(148,163,184,.6)", hot ? wdt : 1);
+                label(pu + "×" + tu, cl[1].x - 4, cl[1].y - 4, hot ? color : "#94a3b8", "right");
+              });
+              break;
+            }
+            case "gannbox": {
+              if (!b) break;
+              const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+              const bw = Math.abs(b.x - a.x), bh = Math.abs(b.y - a.y);
+              ctx2.fillStyle = hexA(color, 0.06); ctx2.fillRect(x, y, bw, bh);
+              for (let i = 1; i < 8; i++) {
+                seg({ x: x + bw * i / 8, y }, { x: x + bw * i / 8, y: y + bh }, "rgba(148,163,184,.35)", 1);
+                seg({ x, y: y + bh * i / 8 }, { x: x + bw, y: y + bh * i / 8 }, "rgba(148,163,184,.35)", 1);
+              }
+              seg({ x, y }, { x: x + bw, y: y + bh }, hexA(color, 0.7), 1);
+              seg({ x, y: y + bh }, { x: x + bw, y }, hexA(color, 0.7), 1);
+              ctx2.strokeStyle = color; ctx2.lineWidth = wdt; ctx2.strokeRect(x, y, bw, bh);
+              label("1/8 divisions", x + 6, y + 15, color);
+              break;
+            }
+            case "measure": {
+              if (!b) break;
+              const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+              ctx2.fillStyle = hexA(color, 0.10);
+              ctx2.fillRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+              seg(a, b, color, wdt);
+              const m = DR.measureStats(d.pts[0], d.pts[1], TF_MS[S.tf]);
+              label(`${m.dPrice >= 0 ? "+" : ""}${CH.fmtPrice(m.dPrice)} (${pct(m.dPct)}) · ${fmtBars(m.bars)} · ${fmtDur(m.durationMs)}`,
+                (a.x + b.x) / 2, Math.min(a.y, b.y) - 8, color, "center");
+              break;
+            }
+            case "daterange": {
+              if (!b) break;
+              const x = Math.min(a.x, b.x);
+              ctx2.fillStyle = hexA(color, 0.10);
+              ctx2.fillRect(x, plot.y, Math.abs(b.x - a.x), plot.h);
+              seg({ x: a.x, y: plot.y }, { x: a.x, y: plot.y + plot.h }, color, wdt);
+              seg({ x: b.x, y: plot.y }, { x: b.x, y: plot.y + plot.h }, color, wdt);
+              const m = DR.measureStats(d.pts[0], d.pts[1], TF_MS[S.tf]);
+              label(`${fmtBars(Math.abs(m.bars))} · ${fmtDur(m.durationMs)}`,
+                (a.x + b.x) / 2, plot.y + 16, color, "center");
+              break;
+            }
+            case "pricerange": {
+              if (!b) break;
+              const y = Math.min(a.y, b.y);
+              ctx2.fillStyle = hexA(color, 0.10);
+              ctx2.fillRect(plot.x, y, plot.w, Math.abs(b.y - a.y));
+              hLineAt(d.pts[0].p, color, wdt); hLineAt(d.pts[1].p, color, wdt);
+              const m = DR.measureStats(d.pts[0], d.pts[1], TF_MS[S.tf]);
+              label(`Δ ${CH.fmtPrice(Math.abs(m.dPrice))} (${pct(Math.abs(m.dPct))})`,
+                plot.x + plot.w - 8, y + 16, color, "right");
+              break;
+            }
+            case "longpos": case "shortpos": {
+              const side = d.type === "longpos" ? "long" : "short";
+              if (pts.length < 2) { diamond(a, color, 5); break; }
+              const entry = d.pts[0].p, stop = d.pts[1].p;
+              const target = pts.length > 2 ? d.pts[2].p : null;
+              const x0 = Math.min.apply(null, pts.map(q => q.x));
+              const x1 = Math.max(plot.x + plot.w, Math.max.apply(null, pts.map(q => q.x)) + 30);
+              const yE = geom.y(entry), yS = geom.y(stop);
+              ctx2.fillStyle = "rgba(234,57,67,.16)";
+              ctx2.fillRect(x0, Math.min(yE, yS), Math.min(x1, plot.x + plot.w) - x0, Math.abs(yS - yE));
+              if (target !== null) {
+                const yT = geom.y(target);
+                ctx2.fillStyle = "rgba(22,199,132,.16)";
+                ctx2.fillRect(x0, Math.min(yE, yT), Math.min(x1, plot.x + plot.w) - x0, Math.abs(yT - yE));
+                hLineAt(target, "#16c784", wdt, null, x0);
+              }
+              hLineAt(entry, color, wdt, null, x0);
+              hLineAt(stop, "#ea3943", wdt, null, x0);
+              if (target !== null) {
+                const st = DR.positionStats(side, entry, stop, target);
+                label(st.valid
+                  ? `${side === "long" ? "Long" : "Short"} entry ${CH.fmtPrice(entry)} · TP ${CH.fmtPrice(target)} (${pct(st.targetPct)}) · SL ${CH.fmtPrice(stop)} (${pct(st.stopPct)}) · R:R ${st.rr.toFixed(2)}`
+                  : `⚠ ${side} stop/target on the wrong side of entry`,
+                  x0 + 6, Math.min(yE, yS, geom.y(target)) - 7, color);
+              } else {
+                label(`${side === "long" ? "Long" : "Short"} entry ${CH.fmtPrice(entry)} · SL ${CH.fmtPrice(stop)} — click target`,
+                  x0 + 6, Math.min(yE, yS) - 7, color);
+              }
+              break;
+            }
+            case "text":
+              label(d.text || "Text", a.x + 6, a.y - 6, color);
+              diamond(a, color, 3.5);
+              break;
+            case "callout":
+              if (b) {
+                seg(a, b, color, wdt);
+                diamond(a, color, 4);
+                label(d.text || "Callout", b.x + 6, b.y - 6, color);
+              }
+              break;
+            case "pricelabel":
+              diamond(a, color, 5);
+              label(CH.fmtPrice(d.pts[0].p), a.x + 10, a.y + 4, color);
+              break;
+            case "arrow": {
+              if (!b) break;
+              seg(a, b, color, wdt);
+              const ang = Math.atan2(b.y - a.y, b.x - a.x), hl = 11;
+              [2.65, -2.65].forEach(off => seg(b,
+                { x: b.x + hl * Math.cos(ang + off), y: b.y + hl * Math.sin(ang + off) }, color, wdt));
+              break;
+            }
+            case "marker":
+              diamond(a, color, 6);
+              label(dtstr(d.pts[0].t) + " · " + CH.fmtPrice(d.pts[0].p), a.x + 10, a.y - 7, color);
+              break;
           }
           ctx2.lineWidth = 1;
-        };
-        list.forEach(renderOne);
-        if (draft) renderOne(draft);
+        }
+        ctx2.save();
+        ctx2.beginPath(); ctx2.rect(plot.x, plot.y, plot.w, plot.h); ctx2.clip();
+        if (S.showDrawings) drawList().forEach(d => renderOne(d, false));
+        if (draft) {
+          const preview = { ...draft, pts: draft.pts.slice() };
+          if (draft.awaiting && hoverPt) preview.pts.push({ t: hoverPt.t, p: hoverPt.p });
+          renderOne(preview, true);
+        }
+        /* selection handles */
+        if (S.showDrawings && S.selectedId) {
+          const sel = drawList().find(d => d.id === S.selectedId);
+          if (sel) {
+            const anchors = (sel.type === "brush" || sel.type === "highlighter")
+              ? [sel.pts[0], sel.pts[sel.pts.length - 1]] : sel.pts;
+            anchors.forEach(q => {
+              const q2 = pxOf(q, geom);
+              ctx2.fillStyle = "#0b0f17"; ctx2.strokeStyle = sel.color || "#f5b544";
+              ctx2.lineWidth = 1.6;
+              ctx2.fillRect(q2.x - 4, q2.y - 4, 8, 8);
+              ctx2.strokeRect(q2.x - 4, q2.y - 4, 8, 8);
+            });
+          }
+        }
+        ctx2.restore();
         /* alert lines */
-        (alertsAll[S.symbol] || []).forEach(a => {
-          if (a.hit) return;
-          const yy = geom.y(a.price);
+        (alertsAll[S.symbol] || []).forEach(al => {
+          if (al.hit) return;
+          const yy = geom.y(al.price);
           ctx2.strokeStyle = C.accent; ctx2.setLineDash([6, 4]);
-          ctx2.beginPath(); ctx2.moveTo(geom.plot.x, yy); ctx2.lineTo(geom.plot.x + geom.plot.w, yy); ctx2.stroke();
+          ctx2.beginPath(); ctx2.moveTo(plot.x, yy); ctx2.lineTo(plot.x + plot.w, yy); ctx2.stroke();
           ctx2.setLineDash([]);
           ctx2.fillStyle = C.accent; ctx2.font = "600 10.5px 'JetBrains Mono', monospace"; ctx2.textAlign = "left";
-          ctx2.fillText("🔔 " + CH.fmtPrice(a.price), geom.plot.x + 6, yy - 4);
+          ctx2.fillText("🔔 " + CH.fmtPrice(al.price), plot.x + 6, yy - 4);
         });
+      }
+
+      function hitDrawing(d, mx, my, geom) {
+        const tol = 8, pts = d.pts.map(q => pxOf(q, geom));
+        const nearSeg = (p1, p2) => DR.distToSegment(mx, my, p1.x, p1.y, p2.x, p2.y) <= tol;
+        const nearPt = q => Math.hypot(mx - q.x, my - q.y) <= tol + 3;
+        const inBox = (p1, p2) => mx >= Math.min(p1.x, p2.x) - 2 && mx <= Math.max(p1.x, p2.x) + 2 &&
+                                   my >= Math.min(p1.y, p2.y) - 2 && my <= Math.max(p1.y, p2.y) + 2;
+        switch (d.type) {
+          case "hline": return Math.abs(my - pts[0].y) <= tol;
+          case "hray": return Math.abs(my - pts[0].y) <= tol && mx >= pts[0].x - tol;
+          case "vline": return Math.abs(mx - pts[0].x) <= tol;
+          case "cross": return Math.abs(my - pts[0].y) <= tol || Math.abs(mx - pts[0].x) <= tol;
+          case "trendline": case "infoline": case "arrow": return nearSeg(pts[0], pts[1]);
+          case "ray": case "extended": {
+            const cl = DR.clipLine(pts[0], pts[1], geom.plot, d.type === "ray" ? "ray" : "line");
+            return !!cl && nearSeg(cl[0], cl[1]);
+          }
+          case "rect": case "gannbox": case "measure": return inBox(pts[0], pts[1]);
+          case "ellipse": {
+            const cx = (pts[0].x + pts[1].x) / 2, cy = (pts[0].y + pts[1].y) / 2;
+            const rx = Math.max(4, Math.abs(pts[1].x - pts[0].x) / 2);
+            const ry = Math.max(4, Math.abs(pts[1].y - pts[0].y) / 2);
+            return ((mx - cx) / rx) ** 2 + ((my - cy) / ry) ** 2 <= 1.15;
+          }
+          case "triangle": {
+            const [p1, p2, p3] = pts;
+            const s = (x1, y1, x2, y2) => (mx - x2) * (y1 - y2) - (x1 - x2) * (my - y2);
+            const d1 = s(p1.x, p1.y, p2.x, p2.y), d2 = s(p2.x, p2.y, p3.x, p3.y), d3 = s(p3.x, p3.y, p1.x, p1.y);
+            const neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
+            return !(neg && pos);
+          }
+          case "channel": {
+            const ch = DR.channelLines(d.pts[0], d.pts[1], d.pts[2]);
+            return [ch.edge1, ch.edge2, ch.mid].some(e =>
+              nearSeg(pxOf(e[0], geom), pxOf(e[1], geom)));
+          }
+          case "pitchfork": {
+            const pf = DR.pitchforkLines(d.pts[0], d.pts[1], d.pts[2]);
+            return [pf.median, pf.tineB, pf.tineC].some(e =>
+              nearSeg(pxOf(e[0], geom), pxOf(e[1], geom)));
+          }
+          case "regression": {
+            const reg = DR.regressionChannel(geom.candles, d.pts[0].t, d.pts[1].t);
+            if (!reg) return inBox(pts[0], pts[1]);
+            return nearSeg({ x: timeToX(reg.from, geom), y: geom.y(reg.at(reg.from)) },
+                           { x: timeToX(reg.to, geom), y: geom.y(reg.at(reg.to)) }) ||
+                   Math.abs(my - geom.y(reg.at(xToTime(mx, geom)))) <=
+                     Math.abs(geom.y(reg.at(reg.from) + reg.sigma) - geom.y(reg.at(reg.from))) + tol &&
+                   mx >= timeToX(reg.from, geom) - tol && mx <= timeToX(reg.to, geom) + tol;
+          }
+          case "arc": {
+            const circ = DR.circumcircle(pts[0], pts[1], pts[2]);
+            if (!circ) return nearSeg(pts[0], pts[1]) || nearSeg(pts[1], pts[2]);
+            return Math.abs(Math.hypot(mx - circ.cx, my - circ.cy) - circ.r) <= tol &&
+                   inBox({ x: Math.min(...pts.map(q => q.x)) - tol, y: Math.min(...pts.map(q => q.y)) - tol },
+                         { x: Math.max(...pts.map(q => q.x)) + tol, y: Math.max(...pts.map(q => q.y)) + tol });
+          }
+          case "curve": {
+            let prev = pts[0];
+            for (let i = 1; i <= 16; i++) {
+              const q = DR.bezierPoint(pts[0], pts[1], pts[2], i / 16);
+              if (nearSeg(prev, q)) return true;
+              prev = q;
+            }
+            return false;
+          }
+          case "path": case "brush": case "highlighter":
+            return pts.some((q, i) => i > 0 && nearSeg(pts[i - 1], q)) || nearPt(pts[0]);
+          case "fib":
+            return DR.fibRetracement(d.pts[0], d.pts[1])
+              .some(l => Math.abs(my - geom.y(l.p)) <= tol);
+          case "fibext":
+            return mx >= pts[2].x - tol && DR.fibExtension(d.pts[0], d.pts[1], d.pts[2])
+              .some(l => Math.abs(my - geom.y(l.p)) <= tol);
+          case "fibtime":
+            return DR.fibTimeZones(d.pts[0], d.pts[1])
+              .some(z => Math.abs(mx - timeToX(z.t, geom)) <= tol);
+          case "fibfan":
+            return DR.fibFan(d.pts[0], d.pts[1]).some(f => {
+              const cl = DR.clipLine(pts[0], pxOf(f.through, geom), geom.plot, "ray");
+              return !!cl && nearSeg(cl[0], cl[1]);
+            });
+          case "fibarcs": {
+            const r = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+            const dist = Math.hypot(mx - pts[0].x, my - pts[0].y);
+            return [0.382, 0.5, 0.618, 0.786, 1].some(k => Math.abs(dist - r * k) <= tol);
+          }
+          case "gannfan": {
+            const vx = pts[1].x - pts[0].x, vy = pts[1].y - pts[0].y;
+            return DR.GANN_RATIOS.some(([tu, pu]) => {
+              const cl = DR.clipLine(pts[0], { x: pts[0].x + vx * tu, y: pts[0].y + vy * pu }, geom.plot, "ray");
+              return !!cl && nearSeg(cl[0], cl[1]);
+            });
+          }
+          case "daterange":
+            return mx >= Math.min(pts[0].x, pts[1].x) - 2 && mx <= Math.max(pts[0].x, pts[1].x) + 2;
+          case "pricerange":
+            return my >= Math.min(pts[0].y, pts[1].y) - 2 && my <= Math.max(pts[0].y, pts[1].y) + 2;
+          case "longpos": case "shortpos": {
+            const ys = pts.map(q => q.y);
+            return mx >= Math.min(...pts.map(q => q.x)) - 2 &&
+                   my >= Math.min(...ys) - 2 && my <= Math.max(...ys) + 2;
+          }
+          case "text": case "pricelabel": case "marker": return nearPt(pts[0]);
+          case "callout": return nearSeg(pts[0], pts[1]) || nearPt(pts[1]);
+          default: return pts.some(nearPt);
+        }
+      }
+      const topmostAt = (mx, my) => {
+        const list = drawList();
+        for (let i = list.length - 1; i >= 0; i--)
+          if (hitDrawing(list[i], mx, my, mainGeom)) return list[i];
+        return null;
+      };
+
+      function finishDraft() {
+        if (!draft) return;
+        const d = draft; draft = null;
+        if (d.type === "callout") { pendingText = d; refreshDrawbar(true); return; }
+        addDrawing(d);
       }
       function wireDrawing(cv) {
         const toPoint = e => {
           if (!mainGeom) return null;
           const rect = cv.getBoundingClientRect();
           const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-          const ci = CH.nearestIndex(mx, mainGeom.plot, mainGeom.candles.length);
-          const candle = mainGeom.candles[ci];
-          const frac = Math.max(0, Math.min(1, (mx - mainGeom.x(ci)) / mainGeom.colW));
-          const t = candle.time + frac * TF_MS[S.tf];
-          const p = mainGeom.lo + (mainGeom.plot.y + mainGeom.plot.h - my) / mainGeom.plot.h * mainGeom.step * mainGeom.rows;
-          return { t, p, mx, my };
+          const p = mainGeom.lo + (mainGeom.plot.y + mainGeom.plot.h - my) /
+            mainGeom.plot.h * mainGeom.step * mainGeom.rows;
+          return { t: xToTime(mx, mainGeom), p, mx, my };
         };
-        cv.onpointerdown = e => {
-          if (S.tool === "cursor" || !mainGeom) return;
-          const pt = toPoint(e);
-          if (!pt) return;
-          if (S.tool === "hline") {
-            (drawingsAll[S.symbol] = drawingsAll[S.symbol] || []).push({ type: "hline", pts: [{ t: pt.t, p: pt.p }] });
-            fpStore.save("fft_drawings_v4", drawingsAll); redrawMain(); renderSideLists();
-          } else if (S.tool === "alert") {
-            (alertsAll[S.symbol] = alertsAll[S.symbol] || []).push({ price: pt.p, hit: false, created: Date.now() });
-            fpStore.save("fft_alerts_v4", alertsAll); askNotify(); redrawMain(); renderSideLists();
-          } else if (S.tool === "erase") {
-            const list = drawingsAll[S.symbol] || [];
-            let best = -1, bestD = 1e9;
-            list.forEach((d, i) => d.pts.forEach(q => {
-              const dist = Math.abs(q.p - pt.p);
-              if (dist < bestD) { bestD = dist; best = i; }
-            }));
-            if (best >= 0) { list.splice(best, 1); fpStore.save("fft_drawings_v4", drawingsAll); redrawMain(); renderSideLists(); }
-          } else {
-            draft = { type: S.tool, pts: [{ t: pt.t, p: pt.p }, { t: pt.t, p: pt.p }] };
+        cv.tabIndex = 0;
+        cv.setAttribute("aria-label", "Footprint chart. Drawing tools are in the toolbar above; Delete removes the selected drawing, Ctrl+Z undoes.");
+        cv.onkeydown = e => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+            e.preventDefault(); restoreHistory(e.shiftKey ? history.redo() : history.undo());
+          } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+            e.preventDefault(); restoreHistory(history.redo());
+          } else if ((e.key === "Delete" || e.key === "Backspace") && S.selectedId) {
+            e.preventDefault(); deleteSelected();
+          } else if (e.key === "Escape") {
+            draft = null; pendingText = null; S.selectedId = null;
+            redrawMain(); refreshDrawbar();
+          } else if (e.key === "Enter" && draft && draft.type === "path") {
+            if (draft.pts.length >= 2) finishDraft(); else draft = null;
+            redrawMain();
           }
         };
-        cv.onpointermove = e => {
-          if (!draft) return;
+        cv.onpointerdown = e => {
+          if (!mainGeom) return;
           const pt = toPoint(e);
-          if (pt) { draft.pts[1] = { t: pt.t, p: pt.p }; redrawMain(); }
+          if (!pt || !(pt.p > 0)) return;
+          cv.focus({ preventScroll: true });
+          if (S.tool === "cursor") {
+            const sel = drawList().find(d => d.id === S.selectedId);
+            if (sel && S.showDrawings) {
+              const ai = sel.pts.findIndex(q => {
+                const q2 = pxOf(q, mainGeom);
+                return Math.hypot(pt.mx - q2.x, pt.my - q2.y) <= 10;
+              });
+              if (ai >= 0 && sel.type !== "brush" && sel.type !== "highlighter") {
+                dragState = { kind: "anchor", idx: ai, id: sel.id };
+                cv.setPointerCapture(e.pointerId);
+                return;
+              }
+            }
+            const hit = S.showDrawings ? topmostAt(pt.mx, pt.my) : null;
+            S.selectedId = hit ? hit.id : null;
+            if (hit) {
+              dragState = { kind: "move", id: hit.id, start: pt,
+                            orig: JSON.parse(JSON.stringify(hit.pts)) };
+              cv.setPointerCapture(e.pointerId);
+            }
+            redrawMain(); renderSideLists(); refreshDrawbar();
+            return;
+          }
+          if (S.tool === "alert") {
+            (alertsAll[S.symbol] = alertsAll[S.symbol] || [])
+              .push({ price: pt.p, hit: false, created: Date.now() });
+            fpStore.save("fft_alerts_v4", alertsAll); askNotify(); redrawMain(); renderSideLists();
+            return;
+          }
+          if (S.tool === "erase") {
+            const hit = topmostAt(pt.mx, pt.my);
+            if (hit) {
+              const list = drawList();
+              list.splice(list.indexOf(hit), 1);
+              if (S.selectedId === hit.id) S.selectedId = null;
+              commitDrawings();
+            }
+            return;
+          }
+          const tool = DR.TOOL_BY_ID[S.tool];
+          if (!tool) return;
+          S.showDrawings = true;
+          if (tool.pts === 1) {
+            if (tool.id === "text") { pendingText = { type: "text", pts: [{ t: pt.t, p: pt.p }] }; refreshDrawbar(true); }
+            else addDrawing({ type: tool.id, pts: [{ t: pt.t, p: pt.p }] });
+            return;
+          }
+          if (tool.pts === "free") {
+            draft = { type: tool.id, pts: [{ t: pt.t, p: pt.p }], px: [{ x: pt.mx, y: pt.my }] };
+            dragState = { kind: "free" };
+            cv.setPointerCapture(e.pointerId);
+            return;
+          }
+          if (tool.pts === "multi") {
+            if (!draft || draft.type !== "path") draft = { type: "path", pts: [], awaiting: true };
+            const last = draft.pts[draft.pts.length - 1];
+            if (!last || Math.abs(last.t - pt.t) > 1 || Math.abs(last.p - pt.p) > 1e-12)
+              draft.pts.push({ t: pt.t, p: pt.p });
+            redrawMain();
+            return;
+          }
+          /* 2- and 3-point tools: drag, or click-click(-click) */
+          if (draft && draft.awaiting && draft.type === tool.id) {
+            draft.pts.push({ t: pt.t, p: pt.p });
+            if (draft.pts.length >= tool.pts) finishDraft();
+            else redrawMain();
+            return;
+          }
+          draft = { type: tool.id, pts: [{ t: pt.t, p: pt.p }, { t: pt.t, p: pt.p }] };
+          dragState = { kind: "maybeDrag", startMx: pt.mx, startMy: pt.my, need: tool.pts };
+          cv.setPointerCapture(e.pointerId);
         };
-        cv.onpointerup = () => {
-          if (!draft) return;
-          (drawingsAll[S.symbol] = drawingsAll[S.symbol] || []).push(draft);
-          draft = null;
-          fpStore.save("fft_drawings_v4", drawingsAll); redrawMain(); renderSideLists();
+        cv.onpointermove = e => {
+          if (!mainGeom) return;
+          const pt = toPoint(e);
+          if (!pt) return;
+          hoverPt = pt;
+          if (dragState && dragState.kind === "move") {
+            const d = drawList().find(x => x.id === dragState.id);
+            if (d) {
+              const dt = pt.t - dragState.start.t, dp = pt.p - dragState.start.p;
+              d.pts = dragState.orig.map(q => ({ t: q.t + dt, p: Math.max(q.p + dp, 1e-12) }));
+              redrawMain();
+            }
+            return;
+          }
+          if (dragState && dragState.kind === "anchor") {
+            const d = drawList().find(x => x.id === dragState.id);
+            if (d && pt.p > 0) { d.pts[dragState.idx] = { t: pt.t, p: pt.p }; redrawMain(); }
+            return;
+          }
+          if (dragState && dragState.kind === "free" && draft) {
+            const lastPx = draft.px[draft.px.length - 1];
+            if (Math.hypot(pt.mx - lastPx.x, pt.my - lastPx.y) >= 3 && pt.p > 0) {
+              draft.pts.push({ t: pt.t, p: pt.p });
+              draft.px.push({ x: pt.mx, y: pt.my });
+              redrawMain();
+            }
+            return;
+          }
+          if (draft && !draft.awaiting && dragState && dragState.kind === "maybeDrag") {
+            if (pt.p > 0) draft.pts[draft.pts.length - 1] = { t: pt.t, p: pt.p };
+            redrawMain();
+            return;
+          }
+          if (draft && draft.awaiting) redrawMain();
         };
+        cv.onpointerup = e => {
+          if (!dragState) return;
+          const kind = dragState.kind;
+          if (kind === "move" || kind === "anchor") {
+            dragState = null;
+            saveDrawings(); renderSideLists(); refreshDrawbar();
+            return;
+          }
+          if (kind === "free") {
+            dragState = null;
+            if (draft && draft.pts.length >= 2) {
+              const kept = DR.simplifyPath(draft.px, 1.5);
+              const idx = kept.map(q => draft.px.indexOf(q));
+              const pts = idx.map(i => draft.pts[i]).filter(Boolean);
+              const type = draft.type; draft = null;
+              addDrawing({ type, pts: pts.length >= 2 ? pts : kept.map(() => null).filter(Boolean) });
+            } else draft = null;
+            redrawMain();
+            return;
+          }
+          if (kind === "maybeDrag" && draft) {
+            const pt = toPoint(e);
+            const moved = pt ? Math.hypot(pt.mx - dragState.startMx, pt.my - dragState.startMy) : 0;
+            const need = dragState.need;
+            dragState = null;
+            if (moved < 5) {
+              /* click-click mode: keep first point, await the rest */
+              draft.pts = [draft.pts[0]];
+              draft.awaiting = true;
+              redrawMain();
+            } else if (need === 2) {
+              finishDraft();
+            } else {
+              draft.pts = draft.pts.slice(0, 2);
+              draft.awaiting = true;
+              redrawMain();
+            }
+          }
+        };
+        cv.ondblclick = () => {
+          if (draft && draft.type === "path") {
+            /* the second click of the double-click added a near-duplicate */
+            if (draft.pts.length >= 3) {
+              const n = draft.pts.length;
+              const dT = Math.abs(draft.pts[n - 1].t - draft.pts[n - 2].t);
+              if (dT < TF_MS[S.tf] * 0.05) draft.pts.pop();
+            }
+            if (draft.pts.length >= 2) finishDraft(); else draft = null;
+            redrawMain();
+          }
+        };
+        cv.onpointerleave = () => { hoverPt = null; if (draft && draft.awaiting) redrawMain(); };
       }
       function redrawMain() {
         const cv = out.querySelector("#fp-main");
@@ -1516,14 +2227,29 @@
         const dEl = out.querySelector("#fp-drawings");
         const aEl = out.querySelector("#fp-alerts");
         if (dEl) {
-          const list = drawingsAll[S.symbol] || [];
-          dEl.innerHTML = list.length ? list.map((d, i) =>
-            `<p class="small">${esc(d.type)} · ${d.pts.map(p => fmt(p.p)).join(" → ")}
-             <button class="btn small ghost" data-del-draw="${i}" style="padding:1px 8px">✕</button></p>`).join("")
-            : note("No drawings yet — pick a tool and draw on the chart.");
+          const list = drawList();
+          dEl.innerHTML = list.length ? `<div style="max-height:300px;overflow:auto">` +
+            list.map((d, i) => {
+              const tool = DR.TOOL_BY_ID[d.type];
+              const summary = d.text ? esc(d.text)
+                : d.pts.length > 3 ? d.pts.length + " points"
+                : d.pts.map(p => fmt(p.p)).join(" → ");
+              return `<p class="small" style="margin:4px 0;${d.id === S.selectedId ? "outline:1px solid var(--amber,#f5b544);border-radius:6px;padding:2px 6px" : ""}">
+               <button class="btn small ghost" data-sel-draw="${i}" style="padding:1px 8px" title="Select on chart">${esc(tool ? tool.label : d.type)}</button>
+               ${summary}
+               <button class="btn small ghost" data-del-draw="${i}" style="padding:1px 8px" title="Delete">✕</button></p>`;
+            }).join("") + `</div>`
+            : note("No drawings yet — pick a tool above and draw on the chart. 36 tools: lines, shapes, fib/Gann, measure, annotate.");
           dEl.querySelectorAll("[data-del-draw]").forEach(b => b.onclick = () => {
-            drawingsAll[S.symbol].splice(+b.dataset.delDraw, 1);
-            fpStore.save("fft_drawings_v4", drawingsAll); redrawMain(); renderSideLists();
+            const removed = drawList().splice(+b.dataset.delDraw, 1)[0];
+            if (removed && S.selectedId === removed.id) S.selectedId = null;
+            commitDrawings();
+          });
+          dEl.querySelectorAll("[data-sel-draw]").forEach(b => b.onclick = () => {
+            const d = drawList()[+b.dataset.selDraw];
+            S.selectedId = d ? d.id : null;
+            if (S.tool !== "cursor") setTool("cursor"); else { redrawMain(); refreshDrawbar(); }
+            renderSideLists();
           });
         }
         if (aEl) {
@@ -1531,12 +2257,143 @@
           aEl.innerHTML = list.length ? list.map((a, i) =>
             `<p class="small">🔔 ${fmt(a.price)} ${a.hit ? `<span class="tag">triggered</span>` : ""}
              <button class="btn small ghost" data-del-alert="${i}" style="padding:1px 8px">✕</button></p>`).join("")
-            : note("No price alerts. Use the 🔔 tool and click a price, or add one below.");
+            : note("No price alerts. Use the 🔔 Alert tool and click a price, or add one below.");
           aEl.querySelectorAll("[data-del-alert]").forEach(b => b.onclick = () => {
             alertsAll[S.symbol].splice(+b.dataset.delAlert, 1);
             fpStore.save("fft_alerts_v4", alertsAll); redrawMain(); renderSideLists();
           });
         }
+      }
+      /* ---------- drawing toolbar ---------- */
+      const toolBtn = (id, labelText, title) =>
+        `<button type="button" class="btn small ${S.tool === id ? "" : "ghost"}" data-draw-tool="${id}"
+          aria-pressed="${S.tool === id}" title="${esc(title || labelText)}"
+          style="padding:5px 9px;font-size:12px;min-height:34px">${esc(labelText)}</button>`;
+      function drawbarHtml() {
+        const groupTools = DR.TOOLS.filter(t => t.group === S.drawGroup);
+        const active = DR.TOOL_BY_ID[S.tool];
+        const hint = S.tool === "cursor"
+          ? "Click a drawing to select · drag to move · drag a square handle to edit a point · Delete removes · Ctrl+Z undoes"
+          : S.tool === "alert" ? "Click a price to set an alert"
+          : S.tool === "erase" ? "Click a drawing to erase it"
+          : active ? active.label + ": " + active.hint + " · Esc cancels" : "";
+        return `<div id="fp-drawbar" style="border:1px solid var(--line2,#2a303c);border-radius:12px;padding:8px 10px;margin-bottom:10px">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+            ${ctlLabel("Draw")}
+            ${toolBtn("cursor", "Cursor", "Select / move drawings")}
+            ${DR.GROUPS.map(g => `<button type="button" class="btn small ${S.drawGroup === g ? "" : "ghost"}"
+              data-draw-group="${esc(g)}" aria-pressed="${S.drawGroup === g}"
+              style="padding:5px 9px;font-size:12px;min-height:34px">${esc(g)}</button>`).join("")}
+            <span style="flex:1"></span>
+            ${toolBtn("alert", "🔔 Alert")}
+            ${toolBtn("erase", "Erase")}
+            <button type="button" class="btn small ghost" id="fp-undo" ${history.canUndo() ? "" : "disabled"}
+              style="padding:5px 9px;font-size:12px;min-height:34px" title="Undo (Ctrl+Z)">↶ Undo</button>
+            <button type="button" class="btn small ghost" id="fp-redo" ${history.canRedo() ? "" : "disabled"}
+              style="padding:5px 9px;font-size:12px;min-height:34px" title="Redo (Ctrl+Y)">↷ Redo</button>
+            <button type="button" class="btn small ghost" id="fp-del-sel" ${S.selectedId ? "" : "disabled"}
+              style="padding:5px 9px;font-size:12px;min-height:34px">Delete selected</button>
+            <button type="button" class="btn small ghost" id="fp-clear-draw"
+              style="padding:5px 9px;font-size:12px;min-height:34px">Clear</button>
+            <button type="button" class="btn small ghost" id="fp-hide-draw" aria-pressed="${!S.showDrawings}"
+              style="padding:5px 9px;font-size:12px;min-height:34px">${S.showDrawings ? "Hide" : "Show"}</button>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:6px">
+            ${groupTools.map(t => toolBtn(t.id, t.label, t.label + " — " + t.hint)).join("")}
+            <span style="flex:1"></span>
+            ${DR.COLORS.map(c => `<button type="button" data-draw-color="${c}" aria-label="Drawing colour ${c}"
+              aria-pressed="${S.drawColor === c}" title="Colour for new / selected drawing"
+              style="width:22px;height:22px;border-radius:50%;background:${c};cursor:pointer;
+              border:2px solid ${S.drawColor === c ? "#fff" : "rgba(255,255,255,.25)"}"></button>`).join("")}
+            ${[[1.2, "S"], [1.6, "M"], [2.6, "L"]].map(([v, l]) =>
+              `<button type="button" class="btn small ${S.drawWidth === v ? "" : "ghost"}" data-draw-width="${v}"
+                aria-pressed="${S.drawWidth === v}" title="Line width"
+                style="padding:5px 8px;font-size:12px;min-height:34px">${l}</button>`).join("")}
+          </div>
+          <p class="small muted" style="margin:6px 0 0">${esc(hint)} ·
+            ${DR.TOOLS.length} drawing tools · ${drawList().length} on ${esc(S.symbol)} · saved per symbol on this device</p>
+          ${pendingText ? `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+            <input type="text" id="fp-draw-text" maxlength="120" placeholder="Label text…"
+              style="flex:1;min-width:160px" aria-label="Drawing label text">
+            <button type="button" class="btn small" id="fp-draw-text-add" style="padding:5px 12px">Add label</button>
+            <button type="button" class="btn small ghost" id="fp-draw-text-cancel" style="padding:5px 12px">Cancel</button>
+          </div>` : ""}
+        </div>`;
+      }
+      function setTool(id) {
+        S.tool = id;
+        draft = null; pendingText = null;
+        const tool = DR.TOOL_BY_ID[id];
+        if (tool) S.drawGroup = tool.group;
+        const cv = out.querySelector("#fp-main");
+        if (cv) {
+          cv.style.cursor = id === "cursor" ? "default" : "crosshair";
+          cv.style.touchAction = id === "cursor" ? "auto" : "none";
+        }
+        refreshDrawbar();
+      }
+      function refreshDrawbar(focusText) {
+        const bar = out.querySelector("#fp-drawbar");
+        if (!bar) return;
+        const prevText = (out.querySelector("#fp-draw-text") || {}).value;
+        bar.outerHTML = drawbarHtml();
+        wireDrawbar();
+        const input = out.querySelector("#fp-draw-text");
+        if (input) {
+          if (prevText) input.value = prevText;
+          if (focusText) input.focus();
+        }
+        const cv = out.querySelector("#fp-main");
+        if (cv) {
+          cv.style.cursor = S.tool === "cursor" ? "default" : "crosshair";
+          cv.style.touchAction = S.tool === "cursor" ? "auto" : "none";
+        }
+      }
+      function wireDrawbar() {
+        const bar = out.querySelector("#fp-drawbar");
+        if (!bar) return;
+        bar.querySelectorAll("[data-draw-tool]").forEach(b =>
+          b.onclick = () => setTool(b.dataset.drawTool));
+        bar.querySelectorAll("[data-draw-group]").forEach(b =>
+          b.onclick = () => { S.drawGroup = b.dataset.drawGroup; refreshDrawbar(); });
+        bar.querySelectorAll("[data-draw-color]").forEach(b =>
+          b.onclick = () => {
+            S.drawColor = b.dataset.drawColor;
+            const sel = drawList().find(d => d.id === S.selectedId);
+            if (sel) { sel.color = S.drawColor; saveDrawings(); redrawMain(); }
+            refreshDrawbar();
+          });
+        bar.querySelectorAll("[data-draw-width]").forEach(b =>
+          b.onclick = () => {
+            S.drawWidth = +b.dataset.drawWidth;
+            const sel = drawList().find(d => d.id === S.selectedId);
+            if (sel) { sel.width = S.drawWidth; saveDrawings(); redrawMain(); }
+            refreshDrawbar();
+          });
+        const on = (id, fn) => { const n = bar.querySelector(id); if (n) n.onclick = fn; };
+        on("#fp-undo", () => restoreHistory(history.undo()));
+        on("#fp-redo", () => restoreHistory(history.redo()));
+        on("#fp-del-sel", deleteSelected);
+        on("#fp-clear-draw", () => {
+          if (!drawList().length) return;
+          drawingsAll[S.symbol] = []; S.selectedId = null; draft = null;
+          commitDrawings(); /* undoable via history */
+        });
+        on("#fp-hide-draw", () => { S.showDrawings = !S.showDrawings; redrawMain(); refreshDrawbar(); });
+        const addText = () => {
+          const input = out.querySelector("#fp-draw-text");
+          const text = input ? input.value.trim() : "";
+          if (pendingText && text) addDrawing({ ...pendingText, text });
+          pendingText = null;
+          refreshDrawbar();
+        };
+        on("#fp-draw-text-add", addText);
+        on("#fp-draw-text-cancel", () => { pendingText = null; refreshDrawbar(); });
+        const input = bar.querySelector("#fp-draw-text");
+        if (input) input.onkeydown = e => {
+          if (e.key === "Enter") addText();
+          if (e.key === "Escape") { pendingText = null; refreshDrawbar(); }
+        };
       }
       async function update(refetch) {
         if (refetch === undefined) refetch = true;
@@ -1577,16 +2434,11 @@
         </div>
         <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
           <div style="flex:1 1 640px;min-width:320px">
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
-              ${ctlLabel("Draw")}
-              ${segHtml("fp-tools", [["cursor", "Cursor"], ["trendline", "Trendline"], ["hline", "Horizontal"],
-                ["rect", "Rectangle"], ["fib", "Fibonacci"], ["alert", "🔔 Alert"], ["erase", "Erase"]], S.tool)}
-              <button class="btn small ghost" id="fp-clear-draw">Clear drawings</button>
-            </div>
+            ${drawbarHtml()}
             <div style="display:grid;grid-template-columns:${S.layout > 1 ? "1fr 1fr" : "1fr"};gap:14px">${paneHtml}</div>
             <p class="small muted" style="margin-top:8px">Green = aggressive buying, purple = aggressive selling. Amber box = candle POC.
               Boxed cells = diagonal imbalance ≥3×; <b>SI</b> = stacked imbalance (≥3 in a row), line extends until price revisits.
-              Drawings/alerts persist per symbol on this device.</p>
+              36 drawing tools and alerts persist per symbol on this device; drawings are drawn on the main (first) pane.</p>
             <div class="cols" style="margin-top:14px">
               <div>
                 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -1598,8 +2450,11 @@
                 ${chartWrap("Bar delta (" + esc(S.tf) + ")", "fp-delta", "small")}
               </div>
               <div>
-                <h3 style="margin:0 0 6px">Liquidity heatmap — live recording</h3>
-                <p class="small muted" id="fp-heat-meta">Recording aggregated depth snapshots every ~3s since ${tstr(S.heatStart)}. Earlier depth is not published by exchanges.</p>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <h3 style="margin:0">Liquidity heatmap — recorded on this device</h3>
+                  <button class="btn small ghost" id="fp-heat-clear" style="padding:3px 10px;font-size:12px">Clear archive</button>
+                </div>
+                <p class="small muted" id="fp-heat-meta">Recording aggregated depth snapshots every ~3s; archive survives reload. Earlier depth is not published by exchanges.</p>
                 <div class="chart-wrap"><canvas class="chart" id="fp-heat"></canvas></div>
               </div>
             </div>
@@ -1622,13 +2477,12 @@
             <div id="fp-drawings"></div>
           </div>
         </div>`;
-        wireSeg(out, "fp-tools", v => { S.tool = v;
-          const cv = out.querySelector("#fp-main");
-          if (cv) cv.style.cursor = v === "cursor" ? "default" : "crosshair"; });
+        wireDrawbar();
         wireSeg(out, "fp-profile-mode", v => { S.profileMode = v; update(false); });
-        out.querySelector("#fp-clear-draw").onclick = () => {
-          drawingsAll[S.symbol] = []; fpStore.save("fft_drawings_v4", drawingsAll);
-          redrawMain(); renderSideLists();
+        out.querySelector("#fp-heat-clear").onclick = () => {
+          try { localStorage.removeItem(heatKey(S.symbol)); } catch (e) {}
+          S.heatSnaps = []; S.heatStart = Date.now(); S.heatArchivedAt = 0;
+          drawHeat();
         };
         out.querySelector("#fp-cvd-spot").onchange = e => { S.cvdSpot = e.target.checked; drawCvd(); };
         out.querySelector("#fp-cvd-fut").onchange = e => { S.cvdFut = e.target.checked; drawCvd(); };
@@ -1709,7 +2563,7 @@
             const k = await K(S.symbol, "15m", 160, market);
             let acc = 0;
             const data = k.map(c => {
-              if (c.time >= anchor && isFinite(c.takerBuy)) acc += (2 * c.takerBuy - c.volume) * c.close;
+              if (c.time >= anchor && fin(c.takerBuy)) acc += (2 * c.takerBuy - c.volume) * c.close;
               return c.time >= anchor ? acc : null;
             });
             series.push({ data, color, label, times: k.map(c => c.time) });
@@ -1732,6 +2586,56 @@
         drawCvd();
         drawHeat();
       }
+      /* ---------- liquidity heatmap archive (this device only) ----------
+         Live ticks every ~3s; one snapshot per 12s is archived to
+         localStorage per symbol (capped count/age/bytes, oldest pruned,
+         other symbols evicted oldest-first over the total budget) so a
+         reload shows real recorded history. Columns are spaced by real
+         time: gaps where the tool was closed stay blank, never filled. */
+      const heatKey = symbol => "fft_heat_v1_" + symbol;
+      function loadHeat(symbol) {
+        try { return DR.parseHeat(localStorage.getItem(heatKey(symbol)), symbol, Date.now()); }
+        catch (e) { return []; }
+      }
+      function saveHeat() {
+        const now = Date.now();
+        const archived = DR.pruneHeat(S.heatSnaps, now);
+        try {
+          localStorage.setItem(heatKey(S.symbol), DR.serializeHeat(S.symbol, archived, now));
+        } catch (e) {
+          /* quota: keep the newest half and retry once */
+          try {
+            localStorage.setItem(heatKey(S.symbol),
+              DR.serializeHeat(S.symbol, archived.slice(-Math.floor(DR.HEAT.maxSnaps / 2)), now));
+          } catch (e2) { return; }
+        }
+        S.heatArchivedAt = now;
+        /* enforce the total archive budget across symbols */
+        try {
+          const entries = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (!key || key.indexOf("fft_heat_v1_") !== 0) continue;
+            const raw = localStorage.getItem(key) || "";
+            let lastT = 0;
+            try {
+              const parsed = JSON.parse(raw);
+              const snaps = parsed && parsed.snaps;
+              if (snaps && snaps.length) lastT = snaps[snaps.length - 1].t || 0;
+            } catch (e) { lastT = 0; }
+            entries.push({ key, bytes: raw.length, lastT });
+          }
+          DR.planHeatEviction(entries, DR.HEAT.totalBudgetBytes, heatKey(S.symbol))
+            .forEach(key => { try { localStorage.removeItem(key); } catch (e) {} });
+        } catch (e) { /* budget enforcement is best-effort */ }
+      }
+      function resetForSymbol() {
+        S.selectedId = null; draft = null; pendingText = null;
+        history.record(JSON.stringify(drawList()));
+        S.heatSnaps = loadHeat(S.symbol);
+        S.heatStart = S.heatSnaps.length ? S.heatSnaps[0].t : Date.now();
+        S.heatArchivedAt = S.heatSnaps.length ? S.heatSnaps[S.heatSnaps.length - 1].t : 0;
+      }
       function drawHeat() {
         const cv = out.querySelector("#fp-heat");
         if (!cv || !document.body.contains(cv)) return;
@@ -1739,17 +2643,26 @@
         const C = CH.colors();
         ctx.fillStyle = "rgba(10,16,28,.6)"; ctx.fillRect(0, 0, w, h);
         const snaps = S.heatSnaps;
+        const meta = out.querySelector("#fp-heat-meta");
         if (!snaps.length) {
           ctx.fillStyle = C.axis; ctx.font = "11px Inter, sans-serif";
           ctx.fillText("Recording… first depth snapshot incoming", 12, 24);
+          if (meta) meta.textContent = "Recording aggregated depth every ~3s on this device; " +
+            "the archive (12s cadence, ~2.5h, pruned after 72h) survives reload. " +
+            "Earlier depth is not published by exchanges.";
           return;
         }
         const allP = snaps.flatMap(sn => sn.bids.concat(sn.asks).map(x => x[0]));
         const mn = Math.min.apply(null, allP), mx = Math.max.apply(null, allP);
         const maxQ = Math.max.apply(null, snaps.flatMap(sn => sn.bids.concat(sn.asks).map(x => x[1])).concat([0.0001]));
-        const plotW = w - 76, colW = Math.max(2, plotW / Math.max(snaps.length, 40));
-        snaps.forEach((sn, si) => {
-          const x = 6 + si * colW;
+        const plotW = w - 76;
+        const t0 = snaps[0].t, t1 = snaps[snaps.length - 1].t;
+        const span = Math.max(t1 - t0, 1);
+        const interval = snaps.length > 1 ? span / (snaps.length - 1) : DR.HEAT.archiveEveryMs;
+        const colW = Math.max(2, Math.min(18, plotW * interval / span));
+        const xOf = t => 6 + (t - t0) / span * Math.max(plotW - colW, 1);
+        snaps.forEach(sn => {
+          const x = xOf(sn.t);
           const paint = (levels, rgb) => levels.forEach(([p, q]) => {
             const yy = 8 + (h - 34) * (1 - (p - mn) / ((mx - mn) || 1));
             ctx.globalAlpha = Math.min(1, 0.10 + 0.9 * Math.log1p(q) / Math.log1p(maxQ));
@@ -1758,7 +2671,7 @@
           });
           paint(sn.bids, "#16c784"); paint(sn.asks, "#a855f7");
           ctx.globalAlpha = 1;
-          if (isFinite(sn.mid)) {
+          if (fin(sn.mid)) {
             const yy = 8 + (h - 34) * (1 - (sn.mid - mn) / ((mx - mn) || 1));
             ctx.fillStyle = "#e2e8f0"; ctx.fillRect(x, yy, colW, 1.4);
           }
@@ -1767,18 +2680,34 @@
         ctx.fillText(CH.fmtPrice(mx), w - 68, 16);
         ctx.fillText(CH.fmtPrice((mx + mn) / 2), w - 68, h / 2);
         ctx.fillText(CH.fmtPrice(mn), w - 68, h - 26);
-        ctx.fillText("← earlier        now →   (white = mid · green bids · purple asks)", 8, h - 6);
-        const meta = out.querySelector("#fp-heat-meta");
-        if (meta) meta.textContent = snaps.length + " depth snapshot(s) recorded since " + tstr(S.heatStart) +
-          " (every ~3s, aggregated book). Earlier depth is not published by exchanges.";
+        ctx.fillText(dtstr(t0) + " ← recorded on this device → " + dtstr(t1) +
+          "  (white = mid · green bids · purple asks · blank = not recorded)", 8, h - 6);
+        if (meta) {
+          const gaps = DR.heatGaps(snaps);
+          const largest = gaps.reduce((a, g) => Math.max(a, g.ms), 0);
+          meta.textContent = snaps.length + " depth snapshot(s) recorded on this device since " +
+            dtstr(t0) + " (live ~3s, archive 12s cadence kept across reloads, pruned after 72h). " +
+            (gaps.length
+              ? gaps.length + " gap(s) over 1m shown blank — largest " + fmtDur(largest) +
+                " (tool closed or symbol switched; never interpolated). "
+              : "No gaps over 1m in this window. ") +
+            "Earlier depth is not published by exchanges.";
+        }
       }
       async function snapHeat() {
+        const symbol = S.symbol;
         try {
-          const agg = await aggregatedBook(S.symbol);
-          if (!agg.bids.length) return;
-          S.heatSnaps.push({ t: Date.now(), bids: agg.bids.slice(0, 28), asks: agg.asks.slice(0, 28),
-            mid: (agg.bids[0][0] + agg.asks[0][0]) / 2 });
-          if (S.heatSnaps.length > 160) S.heatSnaps.shift();
+          const agg = await aggregatedBook(symbol);
+          if (symbol !== S.symbol || !agg.bids.length || !agg.asks.length) return;
+          const snap = DR.compactSnap({ t: Date.now(), bids: agg.bids, asks: agg.asks,
+            mid: (agg.bids[0][0] + agg.asks[0][0]) / 2 }, 28);
+          if (!snap) return;
+          const now = Date.now();
+          S.heatSnaps = DR.thinHeat(
+            DR.mergeHeat(S.heatSnaps, [snap], now, { maxSnaps: 1200, levels: 28, maxBytes: 2500000 }), now);
+          if (!S.heatSnaps.length || S.heatStart > S.heatSnaps[0].t)
+            S.heatStart = S.heatSnaps.length ? S.heatSnaps[0].t : now;
+          if (now - S.heatArchivedAt >= DR.HEAT.archiveEveryMs) saveHeat();
           drawHeat();
         } catch (e) { /* keep recording */ }
       }
@@ -1786,7 +2715,7 @@
         const list = alertsAll[S.symbol] || [];
         if (!list.some(a => !a.hit)) return;
         const t = await ticker(S.symbol, S.market);
-        if (!t || !isFinite(t.lastPrice)) return;
+        if (!t || !fin(t.lastPrice)) return;
         let changed = false;
         list.forEach(a => {
           if (!a.hit && Math.abs(t.lastPrice / a.price - 1) < 0.0005) {
@@ -1796,6 +2725,9 @@
         });
         if (changed) { fpStore.save("fft_alerts_v4", alertsAll); redrawMain(); renderSideLists(); }
       }
+      S.heatSnaps = loadHeat(S.symbol);
+      S.heatStart = S.heatSnaps.length ? S.heatSnaps[0].t : Date.now();
+      S.heatArchivedAt = S.heatSnaps.length ? S.heatSnaps[S.heatSnaps.length - 1].t : 0;
       await update();
       snapHeat();
       every(el, 3000, snapHeat);
@@ -1849,7 +2781,7 @@
         setLoading(out, `Building ${esc(S.period)} profile from ${VP_SRC_TF[S.period]} candles…`);
         const { start, prevStart, end } = vpPeriodRange(S.period);
         const srcTf = VP_SRC_TF[S.period];
-        const bars = Math.min(2600, Math.ceil((end - prevStart) / TF_MS[srcTf]) + 6);
+        const bars = Math.min(6000, Math.ceil((end - prevStart) / TF_MS[srcTf]) + 6); /* API paginates; 2600 truncated 15d/2M/3M previous periods */
         const [k, tick, chartK] = await Promise.all([
           K(S.symbol, srcTf, bars, S.market), ticker(S.symbol, S.market),
           K(S.symbol, S.period === "D" ? "15m" : S.period === "W" ? "1h" : "4h", 220, S.market)
@@ -1897,7 +2829,10 @@
           ...(vp.lvn || []).slice(0, 5).map(p => levelRow("LVN", p, "low-volume node — fast lane"))
         ].filter(Boolean))}
         ${note("Built from " + cur.length.toLocaleString() + " × " + srcTf + " " + S.market +
-          " candles (" + dtstr(start) + " → now). Previous period: " + prev.length.toLocaleString() + " candles.")}
+          " candles (" + dtstr(start) + " → now). Previous period: " + prev.length.toLocaleString() + " candles." +
+          (k.length && k[0].time > prevStart + TF_MS[srcTf]
+            ? " ⚠ Feed history starts " + dtstr(k[0].time) + ", so the previous period is truncated — its POC/VAH/VAL cover only the returned window."
+            : ""))}
         `;
         drawCandles(out.querySelector("#vp-chart"), chartK,
           [{ data: ind.ema(closes(chartK), 50), color: "#a78bfa", label: "EMA 50" }],
@@ -2022,7 +2957,7 @@
         const ibHist = starts.slice(1, 11).map(st => {
           const s = sessionOf(st).slice(0, 2);
           return s.length === 2 ? Math.max(s[0].high, s[1].high) - Math.min(s[0].low, s[1].low) : null;
-        }).filter(isFinite);
+        }).filter(fin);
         const ibAvg = ibHist.length ? ibHist.reduce((a, v) => a + v, 0) / ibHist.length : null;
         const sessHi = Math.max.apply(null, cur.map(c => c.high));
         const sessLo = Math.min.apply(null, cur.map(c => c.low));
@@ -2065,7 +3000,7 @@
           : pocLoc > 0.62 ? "P-shape (short covering / buyers lifted value)"
           : pocLoc < 0.38 ? "b-shape (long liquidation / sellers pressed value)"
           : "D-shape (balanced)";
-        const buyerScore = Math.round(50 + (closeLoc - 0.5) * 60 + (extUp - extDown) * 8);
+        const buyerScore = Math.max(0, Math.min(100, Math.round(50 + (closeLoc - 0.5) * 60 + (extUp - extDown) * 8)));
         const controller = buyerScore >= 58 ? "Buyers in control" : buyerScore <= 42 ? "Sellers in control" : "Two-sided / balanced";
         /* naked POCs last 20 sessions */
         const naked = [];
@@ -2094,7 +3029,7 @@
           { price: ibHi + ibRange * 1.5, label: "IB +1.5× extension", stars: 1 },
           { price: ibLo - ibRange * 1.5, label: "IB −1.5× extension", stars: 1 },
           ...naked.slice(0, 4).map(n => ({ price: n.poc, label: "Naked POC " + dstr(n.start), stars: 2 }))
-        ].filter(z => isFinite(z.price));
+        ].filter(z => fin(z.price));
         const read = `${controller}. ${dayType} so far with a ${shape.split(" (")[0].toLowerCase()}: ` +
           `value sits at ${fmt(val)}–${fmt(vah)} around the ${fmt(pocRow.price)} POC, price is ` +
           `${price > vah ? "above value (initiative buying unless it falls back in)" : price < val ? "below value (initiative selling unless it reclaims)" : "inside value (balance — extremes offer the better location)"}. ` +
@@ -2169,7 +3104,7 @@
      periodic remount and SPA revisits keep market/weighting/sort and
      paint instantly instead of resetting to a 14s "Scanning…". */
   const SEC_PREFS = { market: "binance-futures", weighting: "median",
-    filter: "all", sort: { key: "h1", dir: -1 }, expanded: null };
+    filter: "all", sort: { key: "h24", dir: -1 }, expanded: null, showEco: false };
   const SEC_MEM = {}; /* market -> snapshot */
   const SEC_LS_PREFIX = "fft_sector_screener_v1_";
   function secLoadCache(market) {
@@ -2180,7 +3115,7 @@
         if (raw) snap = JSON.parse(raw);
       } catch (e) { snap = null; }
     }
-    if (!snap || !isFinite(snap.t) || !snap.members ||
+    if (!snap || !fin(snap.t) || !snap.members ||
         typeof snap.members !== "object" || !Object.keys(snap.members).length)
       return null;
     if (Date.now() - snap.t > 30 * 6e4) return null; /* v4.4: >30m snapshot is too stale to paint as current */
@@ -2197,11 +3132,11 @@
   }
   const sectorScreenerTool = {
     id: "sector-screener", name: "Sector Screener", free: true, noSymbol: true, noTf: true,
-    tags: ["Rotation", "25 sectors", "Spot + Futures"],
-    desc: "See which crypto narrative money is rotating into: 25 sectors and 1,092 mapped coins, ranked by exact rolling 1H, 4H and 24H change — median or cap-weighted.",
+    tags: ["Rotation", "26 sectors", "Spot + Futures"],
+    desc: "See which crypto narrative money is rotating into: 26 sectors and 1,092 mapped coins, ranked by exact rolling 1H, 4H and 24H change — median or cap-weighted.",
     related: ["rsi-screener", "futures-screener", "trend-screener", "confluence-dashboard"],
-    stats: [["25", "Sectors"], ["1,092", "Coins mapped"], ["3", "Markets"], ["60s", "Auto-refresh"]],
-    guide: GUIDE("Coins that share a story tend to move together. This screener maps the market into 25 sectors and ranks each sector two ways: median member change (one pumping coin cannot fake a sector) and cap-weighted change with a 20% cap per coin (where the money actually is). Changes are exact rolling windows — versus the price precisely 1H / 4H / 24H ago.",
+    stats: [["26", "Sectors"], ["1,092", "Coins mapped"], ["3", "Markets"], ["60s", "Auto-refresh"]],
+    guide: GUIDE("Coins that share a story tend to move together. This screener maps the market into 26 sectors and ranks each sector two ways: median member change (one pumping coin cannot fake a sector) and cap-weighted change with a 20% cap per coin (where the money actually is). Changes are exact rolling windows — versus the price precisely 1H / 4H / 24H ago.",
       ["A sector leading on both 1H and 24H has the strongest momentum.",
        "Climbing the 1H ranking while still low on the day usually means fresh money rotating in — see the rotation strips.",
        "Median and cap-weighted disagreeing usually means one large coin is dragging the sector.",
@@ -2215,19 +3150,19 @@
       const S = { market: MARKETS.some(m => m[0] === SEC_PREFS.market) ? SEC_PREFS.market : "binance-futures",
         weighting: SEC_PREFS.weighting === "cap" ? "cap" : "median",
         filter: SEC_PREFS.filter || "all",
-        sort: { key: SEC_PREFS.sort.key || "h1", dir: SEC_PREFS.sort.dir || -1 },
-        expanded: SEC_PREFS.expanded || null,
+        sort: { key: SEC_PREFS.sort.key || "h24", dir: SEC_PREFS.sort.dir || -1 },
+        expanded: SEC_PREFS.expanded || null, showEco: !!SEC_PREFS.showEco,
         lastUpdate: null, priceUpdate: null, cacheAgeMs: 0, tickerStale: false, scanning: false, scanId: 0, nextRefreshAt: 0,
         showingCache: false, demoShown: false, capsState: "loading",
         progressDone: 0, progressTotal: 0, source: null };
       const savePrefs = () => { SEC_PREFS.market = S.market;
         SEC_PREFS.weighting = S.weighting; SEC_PREFS.filter = S.filter;
         SEC_PREFS.sort = { key: S.sort.key, dir: S.sort.dir };
-        SEC_PREFS.expanded = S.expanded; };
+        SEC_PREFS.expanded = S.expanded; SEC_PREFS.showEco = S.showEco; };
       const chip = "display:inline-flex;align-items:center;gap:4px;padding:2px 8px;" +
         "border:1px solid var(--line2,#2a303c);border-radius:99px;font-size:11px;" +
         "font-family:var(--font-mono,monospace);color:var(--muted,#a7adb8);white-space:nowrap";
-      const sectorCount = (window.FFT_SECTORS || []).length || 25;
+      const sectorCount = (window.FFT_SECTORS || []).length || 26;
       /* Static compact terminal header lives in the toolbar region so
          progressive table repaints never rebuild the controls. */
       const { out, bar, alive } = mount(el, `
@@ -2247,6 +3182,8 @@
           ${ctlLabel("Market")}${segHtml("sec-market", MARKETS, S.market)}
           ${ctlLabel("Weighting")}${segHtml("sec-weight",
             [["median", "Median"], ["cap", "Cap-weighted"]], S.weighting)}
+          ${ctlLabel("Ecosystems")}${segHtml("sec-eco",
+            [["hide", "Hidden"], ["show", "Shown"]], S.showEco ? "show" : "hide")}
           ${ctlLabel("Filter")}${selectHtml("sec-filter",
             [["all", "All sectors"], ["in", "Rotating in"], ["out", "Rotating out"],
              ["green", "Mostly green 24H"], ["red", "Mostly red 24H"]], S.filter)}
@@ -2335,18 +3272,20 @@
         rowsData = order.map(name => {
           const members = memberData.get(name) || [];
           const agg = key => {
-            const vals = members.map(m => m[key]).filter(isFinite);
+            const vals = members.map(m => m[key]).filter(fin);
             return { med: ind.median(vals),
               cw: capWeighted(members, key, m => m.mcap || m.w, 0.20) };
           };
           const h1 = agg("h1"), h4 = agg("h4"), h24 = agg("h24");
           return { name, members: members.length,
-            volume: members.reduce((a, m) => a + (isFinite(m.volume) ? m.volume : 0), 0),
-            breadth: members.length
-              ? members.filter(m => m.h24 > 0).length / members.length * 100 : null,
+            volume: members.reduce((a, m) => a + (fin(m.volume) ? m.volume : 0), 0),
+            breadth: (() => { const withH24 = members.filter(m => fin(m.h24));
+              return withH24.length
+                ? withH24.filter(m => m.h24 > 0).length / withH24.length * 100 : null; })(),
             h1m: h1.med, h1c: h1.cw, h4m: h4.med, h4c: h4.cw,
             h24m: h24.med, h24c: h24.cw,
-            top: members.slice().sort((a, b) => (b.h24 || -1e9) - (a.h24 || -1e9))[0] || null };
+            top: members.filter(m => fin(m.h24))
+              .sort((a, b) => b.h24 - a.h24)[0] || null };
         }); /* all sectors always listed; empty ones show — (demo/blocked) */
       }
       const val = (r, key) => S.weighting === "median" ? r[key + "m"] : r[key + "c"];
@@ -2354,7 +3293,8 @@
       function renderData() {
         if (!rowsData.length) return;
         out.removeAttribute("aria-busy");
-        const populated = rowsData.filter(r => r.members > 0);
+        const isEco = r => /Ecosystem$/.test(r.name);
+        const populated = rowsData.filter(r => r.members > 0 && (S.showEco || !isEco(r)));
         const ranked = key => populated.slice()
           .sort((a, b) => (val(b, key) ?? -1e9) - (val(a, key) ?? -1e9));
         const rankOf = (list, name) => list.findIndex(r => r.name === name) + 1;
@@ -2372,7 +3312,10 @@
           .sort((a, b) => a.rotation - b.rotation).slice(0, 4);
 
         const demoBox = out.querySelector("#sec-demo");
-        if (demoBox) demoBox.innerHTML = S.demoShown
+        const cacheAgeMs = S.showingCache && S.lastUpdate ? Date.now() - S.lastUpdate : 0;
+        if (demoBox) demoBox.innerHTML = (!S.demoShown && cacheAgeMs > 90000)
+          ? `<div class="banner show" style="margin:0 0 8px;padding:8px 12px">Showing the cached snapshot from <b>${timeSec(S.lastUpdate)}</b> (${Math.round(cacheAgeMs / 60000)}m old) while a fresh scan runs — rankings below will update and may re-rank. Cached values are never labeled live.</div>`
+          : S.demoShown
           ? `<div class="banner show" style="margin:0 0 8px;padding:8px 12px">Live exchange data is unreachable from this browser right now (network, CORS or regional block), so you are seeing clearly-labeled <b>simulated data</b>${S.showingCache ? " (cached snapshot, updating…)" : ""} — one coherent simulated market, same price in every tool. The tool logic is identical.</div>`
           : "";
 
@@ -2407,11 +3350,11 @@
                 $${fmt(m.price)} <span class="${cls(m.h24)}">${pct(m.h24)}</span></span>`).join("")}
             </div>` : "";
 
-        let shown = rowsData;
-        if (S.filter === "in") shown = rowsData.filter(r => r.rotation >= 3);
-        else if (S.filter === "out") shown = rowsData.filter(r => r.rotation <= -3);
-        else if (S.filter === "green") shown = rowsData.filter(r => r.breadth !== null && r.breadth >= 50);
-        else if (S.filter === "red") shown = rowsData.filter(r => r.breadth !== null && r.breadth < 50);
+        let shown = S.showEco ? rowsData : rowsData.filter(r => !isEco(r));
+        if (S.filter === "in") shown = shown.filter(r => r.rotation >= 3);
+        else if (S.filter === "out") shown = shown.filter(r => r.rotation <= -3);
+        else if (S.filter === "green") shown = shown.filter(r => r.breadth !== null && r.breadth >= 50);
+        else if (S.filter === "red") shown = shown.filter(r => r.breadth !== null && r.breadth < 50);
         const sorted = sortRows(shown, S.sort);
         const maxAbs = Math.max.apply(null,
           rowsData.map(r => Math.abs(r.h1 || 0)).concat([0.01]));
@@ -2486,7 +3429,8 @@
             (S.capsState === "live" ? "Cap-weighting uses live market caps."
               : S.capsState === "loading" ? "Market caps loading — cap-weighting uses relative weights until they land."
               : "Market-cap feed unavailable — cap-weighting uses the map's relative weights.") +
-            " Auto-refreshes every 60 seconds (paused while the tab is hidden). Click a sector for its coins.");
+            " Auto-refreshes every 60 seconds (paused while the tab is hidden). Click a sector for its coins." +
+            (S.showEco ? "" : " Ecosystem sectors (Bitcoin/Solana) are hidden by default — toggle Ecosystems to show all " + sectorCount + "."));
       }
 
       function applyCaps() {
@@ -2640,6 +3584,7 @@
         update({ force: true });
       });
       wireSeg(bar, "sec-weight", v => { S.weighting = v; savePrefs(); renderData(); updateChips(); });
+      wireSeg(bar, "sec-eco", v => { S.showEco = v === "show"; savePrefs(); renderData(); });
       if (filterSel) filterSel.onchange = () => {
         S.filter = filterSel.value; savePrefs(); renderData();
       };
@@ -2865,7 +3810,7 @@
           return { symbol: t.symbol, price: t.lastPrice, vol24: t.quoteVolume,
             h1: rollingFromSeries(k, 1), h4: rollingFromSeries(k, 4),
             h12: rollingFromSeries(k, 12), h24: rollingFromSeries(k, 24) ?? t.priceChangePercent,
-            funding: isFinite(m.lastFundingRate) ? +m.lastFundingRate * 100 : null,
+            funding: fin(m.lastFundingRate) ? +m.lastFundingRate * 100 : null,
             fundingHrs: m.fundingIntervalHours || m.fundingInterval || 8,
             nextFunding: m.nextFundingTime ? +m.nextFundingTime : null,
             oiUsd: oi === null ? null : oi * t.lastPrice,
@@ -2925,7 +3870,7 @@
     tags: ["EMA 200", "OBV", "By sector"],
     desc: "Price versus EMA and OBV versus its EMA on 1,000 candles, TradingView-seeded, grouped and filterable by sector — with live flip warnings.",
     related: ["sector-screener", "rsi-screener", "confluence-dashboard", "futures-screener"],
-    stats: [["1,000", "Candles per EMA"], ["10–300", "EMA period range"], ["25", "Sectors"], ["Closed", "Candle reads + live flip"]],
+    stats: [["1,000", "Candles per EMA"], ["10–300", "EMA period range"], ["26", "Sectors"], ["Closed", "Candle reads + live flip"]],
     guide: GUIDE("This screener asks two questions per coin: is price above its long EMA (closed candle), and is on-balance volume above its own EMA? Coins answering yes to both have trend and participation aligned. EMAs use TradingView SMA seeding on 1,000 candles, so the line matches what you see on your chart.",
       ["Both green is the cleanest long-side hunting ground; both red the opposite.",
        "Price trending without OBV confirmation often means a thin, fragile move.",
@@ -2976,7 +3921,7 @@
           const liveTrend = livePrice > ema;
           let barsSince = 0;
           for (let i = c.length - 1; i > 0; i--) {
-            if (!isFinite(emaArr[i])) break;
+            if (!fin(emaArr[i])) break;
             if ((c[i] > emaArr[i]) !== trend) break;
             barsSince++;
           }
@@ -3065,16 +4010,19 @@
     const divWt = divergence(k, cb.wt1);
     const reasons = [];
     let longVotes = 0, shortVotes = 0;
-    confl.rows.forEach(r => { longVotes += r.sub; shortVotes += 4 - r.sub; });
+    confl.rows.forEach(r => { longVotes += r.sub; shortVotes += (r.subAvail || 4) - r.sub; });
     if (divRsi.bull || divWt.bull) { longVotes += 2; reasons.push("Bullish " + (divRsi.bull ? "RSI" : "WaveTrend") + " divergence"); }
     if (divRsi.bear || divWt.bear) { shortVotes += 2; reasons.push("Bearish " + (divRsi.bear ? "RSI" : "WaveTrend") + " divergence"); }
-    const long = confl.score >= conf.confMin && longVotes > shortVotes;
-    const short = confl.score <= 20 - conf.confMin && shortVotes > longVotes;
+    const avail = confl.available || 20;
+    const long = avail >= 12 && confl.score / avail >= conf.confMin / 20 && longVotes > shortVotes;
+    const short = avail >= 12 && confl.score / avail <= 1 - conf.confMin / 20 && shortVotes > longVotes;
     const base = { mode, tf: conf.tf, zoneTf: conf.zoneTf, price, atr,
-      score: confl.score, longVotes, shortVotes, reasons, zones: z.zones, klines: k };
+      score: confl.score, available: avail, longVotes, shortVotes, reasons, zones: z.zones, klines: k };
+    if (!fin(price) || price <= 0 || !fin(atr))
+      return { ...base, trade: false, noTrade: "No usable price/candle data for this symbol right now — no idea is better than a fabricated one." };
     if (!long && !short) {
       return { ...base, trade: false,
-        noTrade: `Confluence is ${confl.score}/20 — structure does not agree strongly enough for a ${conf.label.toLowerCase()} idea. Waiting is a position.` };
+        noTrade: `Confluence is ${confl.score}/${avail} — structure does not agree strongly enough for a ${conf.label.toLowerCase()} idea. Waiting is a position.` };
     }
     const dir = long ? 1 : -1;
     const entryZone = z.zones.find(x => x.type === (long ? "Support" : "Resistance"));
@@ -3242,7 +4190,7 @@
           ticker(S.symbol, S.market), K(S.symbol, "4h", 240, S.market)
         ]);
         if (!alive()) return;
-        const price = pickPrice(tick && tick.lastPrice, k[k.length - 1].close);
+        const price = pickPrice(tick && tick.lastPrice, k.length ? k[k.length - 1].close : null);
         const rows = periods.map(([p, name]) => {
           const v = vwaps[p];
           return { p, name, ...v,
@@ -3269,8 +4217,8 @@
         const colors = { D: "#22d3ee", W: "#f5b544", M: "#a78bfa", Q: "#16c784", "6M": "#38bdf8", Y: "#ea3943" };
         drawCandles(out.querySelector("#av-chart"), k, [],
           { height: 440, window: 180, hlines: rows.flatMap(r => [
-            isFinite(r.value) ? { value: r.value, color: colors[r.p], label: r.p + " VWAP " + CH.fmtPrice(r.value), dash: false } : null,
-            isFinite(r.prevValue) ? { value: r.prevValue, color: colors[r.p], label: "Prev " + r.p + " " + CH.fmtPrice(r.prevValue) } : null
+            fin(r.value) ? { value: r.value, color: colors[r.p], label: r.p + " VWAP " + CH.fmtPrice(r.value), dash: false } : null,
+            fin(r.prevValue) ? { value: r.prevValue, color: colors[r.p], label: "Prev " + r.p + " " + CH.fmtPrice(r.prevValue) } : null
           ]).filter(Boolean) });
       }
       await update();
@@ -3316,7 +4264,7 @@
           const levels = fibLevelsL(swing);
           const gp = levels.filter(l => l.ratio === 0.618 || l.ratio === 0.65).map(l => l.price);
           return { tf, k, swing, levels, gpLo: Math.min.apply(null, gp), gpHi: Math.max.apply(null, gp),
-            price: k[k.length - 1].close };
+            price: k.length ? k[k.length - 1].close : null };
         }, { concurrency: 7, onProgress: (d, t) => setProgress(out, "fib-prog", d, t, "Timeframes") });
         if (!alive()) return;
         const main = perTf.find(r => r.tf === S.tf) || perTf[0];
@@ -3428,36 +4376,43 @@
           tfData[tf] = { k, rsi: lastVal(ind.rsi(c, 14)),
             e21: lastVal(ind.ema(c, 21)), e50: lastVal(ind.ema(c, 50)),
             e100: lastVal(ind.ema(c, 100)), e200: lastVal(ind.ema(c, 200)),
-            obvUp: (() => { const o = ind.obv(closed); return o[o.length - 1] > lastVal(ind.ema(o, 21)); })() };
+            obvUp: (() => { const o = ind.obv(closed), e = lastVal(ind.ema(o, 21));
+              return fin(o[o.length - 1]) && fin(e) ? o[o.length - 1] > e : null; })() };
         }));
         if (!alive()) return;
         const k1d = await K(S.symbol, "1d", 3, S.market);
-        const takerShare = k1d.length && isFinite(k1d[k1d.length - 1].takerBuy) && k1d[k1d.length - 1].volume
+        const takerShare = k1d.length && fin(k1d[k1d.length - 1].takerBuy) && k1d[k1d.length - 1].volume
           ? k1d[k1d.length - 1].takerBuy / k1d[k1d.length - 1].volume * 100 : null;
-        const above = level => level !== null && level !== undefined &&
-          isFinite(level) && price > level;
+        const above = level => fin(level) && fin(price) ? price > level : null;
         const votes = [
           ["EMA50 1H", above(tfData["1h"].e50)], ["EMA50 4H", above(tfData["4h"].e50)],
           ["EMA50 1D", above(tfData["1d"].e50)], ["EMA200 1D", above(tfData["1d"].e200)],
-          ["RSI 1H ≥50", tfData["1h"].rsi !== null && tfData["1h"].rsi >= 50],
-          ["RSI 4H ≥50", tfData["4h"].rsi !== null && tfData["4h"].rsi >= 50],
-          ["RSI 1D ≥50", tfData["1d"].rsi !== null && tfData["1d"].rsi >= 50],
+          ["RSI 1H ≥50", fin(tfData["1h"].rsi) ? tfData["1h"].rsi >= 50 : null],
+          ["RSI 4H ≥50", fin(tfData["4h"].rsi) ? tfData["4h"].rsi >= 50 : null],
+          ["RSI 1D ≥50", fin(tfData["1d"].rsi) ? tfData["1d"].rsi >= 50 : null],
           ["Daily VWAP", above(vwaps.D && vwaps.D.value)],
           ["Weekly VWAP", above(vwaps.W && vwaps.W.value)],
           ["Monthly VWAP", above(vwaps.M && vwaps.M.value)],
           ["OBV 4H rising", tfData["4h"].obvUp],
-          ["24h taker buys >50%", takerShare !== null && takerShare > 50]
+          ["24h taker buys >50%", takerShare === null ? null : takerShare > 50]
         ];
-        const bulls = votes.filter(v => v[1]).length, bears = 12 - bulls;
-        const verdict = bulls >= 9 ? "Bullish structure" : bulls <= 3 ? "Bearish structure"
-          : bulls >= 7 ? "Bullish lean" : bulls <= 5 ? "Bearish lean" : "Neutral / mixed";
+        const bulls = votes.filter(v => v[1] === true).length;
+        const bears = votes.filter(v => v[1] === false).length;
+        const naVotes = votes.length - bulls - bears;
+        const bullRatio = bulls + bears ? bulls / (bulls + bears) : null;
+        const verdict = bullRatio === null ? "No data"
+          : bullRatio >= 0.75 ? "Bullish structure" : bullRatio <= 0.25 ? "Bearish structure"
+          : bullRatio >= 7 / 12 ? "Bullish lean" : bullRatio <= 5 / 12 ? "Bearish lean" : "Neutral / mixed";
         const fund = meta.find(m => m.symbol === S.symbol);
         const sup = z.zones.find(x => x.type === "Support");
         const res = z.zones.find(x => x.type === "Resistance");
-        const chip = ([label, bull]) => `<span class="tag" style="color:${bull ? GREEN : RED};border-color:${bull ? GREEN : RED}">${bull ? "▲" : "▼"} ${esc(label)}</span>`;
+        const chip = ([label, bull]) => bull === null
+          ? `<span class="tag" style="color:var(--faint,#7c8594);border-color:var(--line2,#2a303c)" title="Input unavailable — not counted">— ${esc(label)} n/a</span>`
+          : `<span class="tag" style="color:${bull ? GREEN : RED};border-color:${bull ? GREEN : RED}">${bull ? "▲" : "▼"} ${esc(label)}</span>`;
         out.innerHTML = demoNote() + `
         <div class="kpis">
-          ${kpi("Verdict", verdict, bulls + " bulls vs " + bears + " bears (12 votes)")}
+          ${kpi("Verdict", verdict, bulls + " bulls vs " + bears + " bears" +
+            (naVotes ? " · " + naVotes + " unavailable, not counted" : "") + " (12 votes)")}
           ${kpi("Price", fmt(price), pct(tick && tick.priceChangePercent) + " 24H · " + esc(S.market))}
           ${kpi("Nearest support", sup ? fmt(sup.price) : "—", sup ? "Grade " + sup.grade + " · " + pct(sup.dist) : "")}
           ${kpi("Nearest resistance", res ? fmt(res.price) : "—", res ? "Grade " + res.grade + " · " + pct(res.dist) : "")}
@@ -3468,7 +4423,7 @@
           ${kpi("24H taker buys", takerShare === null ? "—" : takerShare.toFixed(1) + "%")}
         </div>
         <p style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">${votes.map(chip).join("")}</p>
-        <div class="scorebar"><i style="--score:${Math.max(bulls, 1)};width:${bulls / 12 * 100}%"></i></div>
+        <div class="scorebar"><i style="--score:${Math.max(bulls, 1)};width:${bulls + bears ? bulls / (bulls + bears) * 100 : 0}%"></i></div>
         <div style="display:flex;justify-content:space-between" class="small muted"><span>0 bears</span><span>6 mixed</span><span>12 bulls</span></div>
         <div style="height:14px"></div>
         ${chartWrap("Price (4h) with nearest graded zones", "cr-chart", "tall")}
@@ -3482,7 +4437,7 @@
                 <p><b style="color:${sig.direction === "Long" ? GREEN : RED}">${sig.direction}</b> ·
                 ${esc(sig.entryType)} at <b>${fmt(sig.entry)}</b> · stop ${fmt(sig.stop)} ·
                 TP1 ${fmt(sig.targets[0].price)} (${sig.targets[0].r.toFixed(2)}R)</p>
-                <p class="small muted" style="margin-top:6px">Confluence ${sig.score}/20. Educational analytics, not advice — see FFT Signals for the full plan.</p></div>`
+                <p class="small muted" style="margin-top:6px">Confluence ${sig.score}/${sig.available || 20}. Educational analytics, not advice — see FFT Signals for the full plan.</p></div>`
               : `<div class="panel" style="padding:16px"><p><b>No trade</b> — ${esc(sig.noTrade || "")}</p></div>`}
           </div>
           <div><h3 style="margin-bottom:8px">Price vs EMAs</h3>
@@ -3529,7 +4484,7 @@
       ["Near 20/20 or 0/20: almost everything agrees — trend with participation.",
        "Near 10/20: timeframes disagree, often a range — patience usually beats forcing a trade.",
        "Short timeframes turning while long ones hold is often a pullback, not a reversal."],
-      [["How is the score counted?", "Each of the 20 checks is bullish or bearish; the score is the number of bullish checks. Per-timeframe sub-scores are out of 4."],
+      [["How is the score counted?", "Each of the 20 checks is bullish, bearish, or unavailable when its inputs are missing; the score is bullish checks out of available checks (usually 20). Unavailable checks are never counted bearish."],
        ...stdFaq("Confluence Dashboard")]),
     async render(el, ctx) {
       const S = { symbol: ctx.symbol || "BTCUSDT", market: ctx.market || "futures" };
@@ -3541,33 +4496,36 @@
       wireSeg(bar, "cd-market", v => { S.market = v; update(); });
       async function update() {
         setLoading(out, `Scoring ${esc(S.symbol)}…`);
-        const [{ rows, score, price }, tick] = await Promise.all([
+        const [{ rows, score, available, price }, tick] = await Promise.all([
           confluence(S.symbol, S.market), ticker(S.symbol, S.market)]);
         if (!alive()) return;
-        const chip = (label, ok, value) => `<span class="tag" style="color:${ok ? GREEN : RED};border-color:${ok ? GREEN : RED}">${ok ? "▲" : "▼"} ${label}${value ? " " + value : ""}</span>`;
+        const chip = (label, ok, value) => ok === null
+          ? `<span class="tag" style="color:var(--faint,#7c8594);border-color:var(--line2,#2a303c)" title="Input unavailable — not counted">— ${label} n/a</span>`
+          : `<span class="tag" style="color:${ok ? GREEN : RED};border-color:${ok ? GREEN : RED}">${ok ? "▲" : "▼"} ${label}${value ? " " + value : ""}</span>`;
         out.innerHTML = demoNote() + `
         <div class="kpis">
-          ${kpi("Confluence score", score + " / 20", verdictOf(score))}
+          ${kpi("Confluence score", score + " / " + available, verdictOf(score, available) +
+            (available < 20 ? " · " + (20 - available) + " check(s) unavailable, not counted" : ""))}
           ${kpi("Price", fmt(price), esc(S.symbol) + " · " + esc(S.market))}
           ${kpi("24H high / low",
-            tick && isFinite(tick.highPrice) && tick.highPrice
+            tick && fin(tick.highPrice) && tick.highPrice
               ? fmt(tick.highPrice) + " / " + fmt(tick.lowPrice) : "—",
-            tick && isFinite(tick.priceChangePercent)
+            tick && fin(tick.priceChangePercent)
               ? pct(tick.priceChangePercent) + " · 24h change" : "24h range")}
-          ${kpi("Signals checked", "20", "4 checks × 5 timeframes · live price vs levels")}
+          ${kpi("Signals checked", String(available), "of 20 · 4 checks × 5 timeframes · live price vs levels")}
         </div>
-        <div class="scorebar"><i style="--score:${Math.max(score, 1)};width:${score * 5}%"></i></div>
+        <div class="scorebar"><i style="--score:${Math.max(score, 1)};width:${available ? score / available * 100 : 0}%"></i></div>
         <div style="display:flex;justify-content:space-between" class="small muted">
           <span>0 strong bearish</span><span>5</span><span>10 mixed</span><span>15</span><span>20 strong bullish</span></div>
         <div style="height:16px"></div>
         ${table(["Timeframe", "Trend EMA200", "OBV trend", "RSI 14", "VWAP", "Sub-score"],
           rows.map(r => `<tr><td><b>${r.tf}</b></td>
-            <td>${chip(r.checks[0] ? "Above" : "Below", r.checks[0], fmt(r.ema200))}</td>
-            <td>${chip(r.checks[1] ? "Rising" : "Falling", r.checks[1])}</td>
+            <td>${chip(r.checks[0] === null ? "EMA200" : r.checks[0] ? "Above" : "Below", r.checks[0], fmt(r.ema200))}</td>
+            <td>${chip(r.checks[1] === null ? "OBV" : r.checks[1] ? "Rising" : "Falling", r.checks[1])}</td>
             <td>${chip(r.rsi === null ? "—" : r.rsi.toFixed(1), r.checks[2])}</td>
             <td>${chip((r.anchor === "D" ? "Daily" : r.anchor === "W" ? "Weekly" : r.anchor === "M" ? "Monthly" : r.anchor === "Q" ? "Quarterly" : "Yearly") + " " + fmt(r.vwap), r.checks[3])}</td>
-            <td><b>${r.sub} / 4</b> <span class="meter" style="display:inline-block;vertical-align:middle;width:64px;min-width:64px"><i style="width:${r.sub * 25}%;background:${r.sub >= 3 ? GREEN : r.sub <= 1 ? RED : AMBER}"></i></span></td></tr>`))}
-        ${note("Price-vs-EMA/VWAP votes use the live price; EMA/OBV/RSI are closed-candle reads (forming candle excluded). EMAs are TradingView-seeded.")}
+            <td><b>${r.sub} / ${r.subAvail}</b> <span class="meter" style="display:inline-block;vertical-align:middle;width:64px;min-width:64px"><i style="width:${r.subAvail ? r.sub / r.subAvail * 100 : 0}%;background:${r.subAvail && r.sub / r.subAvail >= 0.75 ? GREEN : r.subAvail && r.sub / r.subAvail <= 0.25 ? RED : AMBER}"></i></span></td></tr>`))}
+        ${note("Price-vs-EMA/VWAP votes use the live price; EMA/OBV/RSI are closed-candle reads (forming candle excluded). EMAs are TradingView-seeded. A check with missing inputs shows n/a and is excluded from the score — never counted bearish.")}
         `;
       }
       await update();
@@ -3608,7 +4566,7 @@
         if (!alive()) return;
         const head = `<div class="kpis">
           ${kpi("Price", fmt(sig.price), esc(S.symbol) + " · " + esc(S.mode) + " (" + sig.tf + " / zones " + sig.zoneTf + ")")}
-          ${kpi("Confluence", sig.score + " / 20", sig.longVotes + " long votes vs " + sig.shortVotes + " short")}
+          ${kpi("Confluence", sig.score + " / " + (sig.available || 20), sig.longVotes + " long votes vs " + sig.shortVotes + " short")}
           ${kpi("ATR", fmt(sig.atr))}
           ${sig.reasons.length ? kpi("Divergence", esc(sig.reasons.join(" · "))) : ""}
         </div>`;
@@ -3702,13 +4660,13 @@
           return { tf, k, rsiLive: lastVal(rsiArr), rsiClosed: prevVal(rsiArr),
             e21: lastVal(ind.ema(c, 21)), e50: lastVal(ind.ema(c, 50)),
             e100: lastVal(ind.ema(c, 100)), e200: lastVal(ind.ema(c, 200)),
-            lastClose: c[c.length - 1] };
+            lastClose: c.length ? c[c.length - 1] : null };
         }, { concurrency: 7 });
         if (!alive()) return;
         const price = pickPrice(tick && tick.lastPrice, rows[5].lastClose);
         const chartRow = rows.find(r => r.tf === S.chartTf) || rows[5];
         const emaCell = v => {
-          if (!isFinite(v)) return "<td>—</td>";
+          if (!fin(v)) return "<td>—</td>";
           const near = Math.abs(price / v - 1) <= 0.0015;
           return `<td class="${cls(price - v)}" style="${near ? "background:rgba(245,181,68,.2);font-weight:700" : ""}">${fmt(v)}</td>`;
         };
@@ -3784,7 +4742,7 @@
           const lastDot = cb.dots.length ? cb.dots[cb.dots.length - 1] : null;
           const forming = (() => {
             const n = cb.wt1.length;
-            if (n < 2 || !isFinite(cb.wt1[n - 1]) || !isFinite(cb.wt2[n - 1])) return null;
+            if (n < 2 || !fin(cb.wt1[n - 1]) || !fin(cb.wt2[n - 1])) return null;
             if (cb.wt1[n - 2] < cb.wt2[n - 2] && cb.wt1[n - 1] >= cb.wt2[n - 1] && cb.wt1[n - 1] <= -53) return "buy";
             if (cb.wt1[n - 2] > cb.wt2[n - 2] && cb.wt1[n - 1] <= cb.wt2[n - 1] && cb.wt1[n - 1] >= 53) return "sell";
             return null;
@@ -3793,7 +4751,7 @@
           return { tf, k, cb, wt1Live, wt1Closed, wt2Closed,
             moneyFlow: lastVal(cb.moneyFlow), lastDot,
             dotAge: lastDot ? k.length - 1 - lastDot.i : null, forming, div,
-            lastClose: k[k.length - 1].close };
+            lastClose: k.length ? k[k.length - 1].close : null };
         }, { concurrency: 7 });
         if (!alive()) return;
         const price = pickPrice(tick && tick.lastPrice, rows[5].lastClose);
@@ -3825,7 +4783,7 @@
         ${note("Dots require a WaveTrend cross beyond ±53 on a closed candle. 'Forming' crosses can still disappear before the close.")}
         `;
         const cb = chartRow.cb, off = Math.max(0, cb.wt1.length - 160);
-        const hist = cb.wt1.map((v, i) => isFinite(v) && isFinite(cb.wt2[i]) ? v - cb.wt2[i] : null);
+        const hist = cb.wt1.map((v, i) => fin(v) && fin(cb.wt2[i]) ? v - cb.wt2[i] : null);
         drawLines(out.querySelector("#cb-chart"), [
           { data: hist.slice(-160), label: "WT histogram", type: "bar",
             color: v => v >= 0 ? "rgba(22,199,132,.5)" : "rgba(234,57,67,.5)" },
@@ -3897,17 +4855,21 @@
         const risk = +el.querySelector("#ps-risk").value;
         const stop = +el.querySelector("#ps-stop").value;
         const entry = +el.querySelector("#ps-entry").value;
-        const lev = +el.querySelector("#ps-lev").value;
+        const levRaw = +el.querySelector("#ps-lev").value;
+        const lev = levRaw >= 1 ? Math.min(125, levRaw) : 0;
         const r = ind.positionSize(port, risk, stop);
         const valid = r.positionUsd > 0;
         el.querySelector("#ps-out").innerHTML = valid ? `
           <div class="kpis" style="margin:0">
             ${kpi("Risk budget", "$" + fmt(r.riskUsd, 2), risk + "% of $" + fmt(port, 0))}
             ${kpi("Position value", "$" + fmt(r.positionUsd, 2), "total USD exposure")}
-            ${entry > 0 ? kpi("Coin quantity", fmt(r.positionUsd / entry, 6), "at entry " + fmt(entry)) : ""}
+            ${entry > 0 ? kpi("Coin quantity", fmt(r.positionUsd / entry,
+              r.positionUsd / entry >= 1000 ? 2 : r.positionUsd / entry >= 1 ? 4 : 8), "at entry " + fmt(entry)) : ""}
             ${lev >= 1 ? kpi("Margin required", "$" + fmt(r.positionUsd / lev, 2), "at " + lev + "× leverage") : ""}
-            ${lev >= 1 ? kpi("Approx. liquidation move", pct(-(100 / lev) * 0.92, 1), "isolated, before maintenance margin") : ""}
+            ${lev >= 1 ? kpi("Approx. liquidation move", "±" + ((100 / lev) * 0.92).toFixed(1) + "%",
+              "adverse move, isolated, before maintenance margin" + (levRaw > 125 ? " · leverage capped at 125×" : "")) : ""}
           </div>
+          ${risk > 5 ? `<p class="small" style="margin-top:14px;color:var(--amber,#f5b544)"><b>High risk:</b> risking ${risk}% of the portfolio on one trade is far above the 0.5–2% most risk frameworks use.</p>` : ""}
           <p class="muted small" style="margin-top:14px">If price moves the full ${stop}% stop distance against you,
           the estimated loss is the $${fmt(r.riskUsd, 2)} risk budget — before fees, funding and slippage.</p>`
           : `<p class="muted">Enter a portfolio value, risk % and stop distance above zero to calculate.</p>`;
@@ -3927,7 +4889,7 @@
   TOOLS.forEach(t => {
     t.faq = t.guide.faqs;
     t.teaser = t.desc;
-    t.badge = t.free ? "Free · no signup" : "BingX referral required";
+    t.badge = t.free ? "Free · no signup" : "Free account";
   });
 
   /* Gated teaser: marketing copy + stats only — the live tool is NEVER
@@ -3975,10 +4937,10 @@
       ["Alerts", "Whale, liquidation cascade, wall and divergence alerts in-page and via browser notification."]],
     "footprint": [["Three footprint views", "Delta, bid × ask or volume per price row; green buying, purple selling."],
       ["Stacked imbalances", "Diagonal ≥3× imbalances boxed; stacks labeled SI with a line until retest."],
-      ["Liquidity heatmap", "Live-recording depth heatmap with mid-price trace, honestly labeled."],
+      ["Liquidity heatmap", "Depth heatmap recorded on this device with a reload-proof archive; gaps shown blank, never interpolated."],
       ["Aggregated CVD", "Spot and futures CVD panes with per-market toggles, plus bar delta."],
       ["Profiles & DOM", "VPSV session or visible-range profile and the aggregated ladder beside the chart."],
-      ["Drawings, alerts, layouts", "Trendline, horizontal, rectangle, Fibonacci, erase; price alerts; 1/2/4 charts."]],
+      ["36 drawing tools, alerts, layouts", "Lines, channels, shapes, fib/Gann, measure/position, annotations — select, drag, undo/redo, saved per symbol; price alerts; 1/2/4 charts."]],
     "volume-profile": [["POC / VAH / VAL", "Developing and previous period, from 1m–12h source candles."],
       ["HVN / LVN", "High-volume shelves and low-volume fast lanes marked per row."],
       ["Naked POCs", "Prior POCs price has not revisited, drawn until touched."],
@@ -3991,7 +4953,7 @@
       ["Poor highs/lows", "Flat unfinished extremes and single-print tails flagged."],
       ["Star S/R zones", "Value edges, POCs, IB extensions and naked POCs, star-rated."],
       ["Plain-English read", "Controller, shape, rotation factor and if/then scenarios."]],
-    "sector-screener": [["25 sectors, 1,092 coins", "Full sector map with live-member counts per market."],
+    "sector-screener": [["26 sectors, 1,092 coins", "Full sector map with live-member counts per market."],
       ["Exact rolling change", "1H/4H/24H versus the price precisely that long ago."],
       ["Median ⇄ cap-weighted", "Cap-weighting with a 20% per-coin cap."],
       ["Rotation strips", "Leading today, rotating in and rotating out by rank shift."],

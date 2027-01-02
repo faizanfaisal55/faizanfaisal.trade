@@ -79,7 +79,7 @@
     const s = window.FFT_SECTORS;
     return Array.isArray(s) ? s.reduce((a, x) => a + ((x.coins || []).length), 0) : 0;
   };
-  const sectorCount = () => Array.isArray(window.FFT_SECTORS) ? window.FFT_SECTORS.length : 25;
+  const sectorCount = () => Array.isArray(window.FFT_SECTORS) ? window.FFT_SECTORS.length : 26;
   const venues = () => (CFG.depthVenues && CFG.depthVenues.length) || 7;
 
   /* Route cleanup registry: terrain, rAF loops, timers and observers
@@ -461,7 +461,8 @@
      With the placeholder config, sending visitors to "#partner" (the
      section they are already reading) is a dead loop — route them to
      signup instead and keep the label honest. */
-  const partnerCta = (cls) => /^https?:/.test(CFG.partnerUrl || "")
+  const partnerLive = !CFG.partnerIsPlaceholder && /^https?:/.test(CFG.partnerUrl || "");
+  const partnerCta = (cls) => partnerLive
     ? `<a class="${cls || "btn"}" href="${esc(CFG.partnerUrl)}" target="_blank" rel="noopener">Open ${esc(CFG.partnerName)} account</a>`
     : `<a class="${cls || "btn"}" href="#/signup">Create free account</a>`;
   const toolCard = (t, i, featured, toApp) => `<article class="card rv${featured ? " featured" : ""}" data-cat="${esc(TOOL_CATS[t.id] || "Tools")}" data-free="${t.free ? "1" : "0"}" style="--d:${Math.min(i || 0, 8)}">
@@ -486,14 +487,15 @@
       <h1><span class="line" style="--d:0"><span>Price shows</span></span><span class="line" style="--d:1"><span>the move.</span></span><span class="line outline" style="--d:2"><span>Order flow</span></span><span class="line orange" style="--d:3"><span>shows hands.</span></span></h1>
       <p class="sub">Order flow, <a href="#/tool/footprint">footprint charts</a>, volume profiles and
         market-wide screeners in your browser. Three tools open with no account — the other 14 unlock
-        free with a ${esc(CFG.partnerName)} account through our referral.</p>
+        free with ${partnerLive ? `a ${esc(CFG.partnerName)} account through our referral` : "a free account and a partner-exchange UID"}.</p>
       <div class="hero-cta">
         <a class="btn" href="#/signup">Create free account</a>
         <a class="btn ghost" href="#/tool/sector-screener">Try a tool — no signup</a>
         <span class="hero-note">No install · no API keys · no card</span>
       </div>
-      <p class="hero-partner-line">Official partner <b>${esc(CFG.partnerName)}</b> · code <b>${esc(CFG.referralCode)}</b>
-        <button type="button" class="copy-code" data-copy="${esc(CFG.referralCode)}">Copy code</button></p>
+      ${partnerLive ? `<p class="hero-partner-line">Official partner <b>${esc(CFG.partnerName)}</b> · code <b>${esc(CFG.referralCode)}</b>
+        <button type="button" class="copy-code" data-copy="${esc(CFG.referralCode)}">Copy code</button></p>`
+        : `<p class="hero-partner-line">Partner programme launching soon · 3 tools open now, no signup</p>`}
       <div class="stats">
         <div class="stat"><b data-count="${tools.length}">${tools.length}</b><span>Trading tools</span></div>
         <div class="stat"><b data-count="${venues()}">${venues()}</b><span>Exchanges</span></div>
@@ -527,7 +529,7 @@
             <div class="depth-readout" id="hero-readout">Every bar is a price level — its height is the size resting there. Hover to inspect.</div>
             <div class="balance-bar" id="hero-balance" aria-label="Bid ask balance">
               <div class="bb-bids" style="width:50%">Bids —%</div>
-              <div class="bb-mid">Top 50 levels</div>
+              <div class="bb-mid">Top 50 levels · smoothed</div>
               <div class="bb-asks">Asks —%</div>
             </div>
           </div>
@@ -564,14 +566,15 @@
     </div></section>
 
     <section id="partner"><div class="wrap"><div class="panel partner partner-rings">
-      <span class="pill gated">Official exchange partner</span>
+      <span class="pill gated">${partnerLive ? "Official exchange partner" : "Exchange partner programme"}</span>
       <h2 class="partner-lockup"><span class="lockup-chip">${esc(CFG.shortName)}</span>
         <span class="x">×</span> <span class="lockup-chip partner-chip">${esc(CFG.partnerName)}</span></h2>
-      <p class="lead">Open your ${esc(CFG.partnerName)} account through our link with code <b>${esc(CFG.referralCode)}</b>,
-        enter your ${esc(CFG.partnerName)} UID when you sign up here, and all 17 tools are yours — free, with no paid plan and no card.</p>
+      <p class="lead">${partnerLive
+        ? `Open your ${esc(CFG.partnerName)} account through our link with code <b>${esc(CFG.referralCode)}</b>, enter your ${esc(CFG.partnerName)} UID when you sign up here, and all 17 tools are yours — free, with no paid plan and no card.`
+        : `The full terminal unlocks free with a partner-exchange UID. The partner programme is launching soon; until then, create your free account here and start with the three no-signup tools.`}</p>
       <div class="steps three">
-        <div class="card step rv"><div class="num">1</div><h3>Join ${esc(CFG.partnerName)} with our link + code</h3>
-          <p>Use the referral link and enter code <b>${esc(CFG.referralCode)}</b> so the account is attached to ${esc(CFG.shortName)}.</p></div>
+        <div class="card step rv"><div class="num">1</div><h3>${partnerLive ? `Join ${esc(CFG.partnerName)} with our link + code` : "Open a partner-exchange account"}</h3>
+          <p>${partnerLive ? `Use the referral link and enter code <b>${esc(CFG.referralCode)}</b> so the account is attached to ${esc(CFG.shortName)}.` : "Your exchange account stays yours — FFT never touches funds, passwords or API keys."}</p></div>
         <div class="card step rv"><div class="num">2</div><h3>Copy your UID</h3>
           <p>Your UID sits in your ${esc(CFG.partnerName)} profile. It is a public account number, not a password.</p></div>
         <div class="card step rv"><div class="num">3</div><h3>Unlock the terminal</h3>
@@ -581,8 +584,8 @@
         ${/^https?:/.test(CFG.partnerUrl || "") ? partnerCta("btn") : ""}
         <button class="btn${/^https?:/.test(CFG.partnerUrl || "") ? " ghost" : ""}" id="partner-unlock">Unlock with UID</button>
         <a class="btn ghost" href="#/tool/sector-screener">Or start with a free tool</a></p>
-      <p class="small muted">${esc(CFG.shortName)} never asks for your exchange password, API keys or funds — only your UID.
-        Enter code <b>${esc(CFG.referralCode)}</b> when you register so your account is attached to ${esc(CFG.shortName)}.</p>
+      <p class="small muted">${esc(CFG.shortName)} never asks for your exchange password, API keys or funds — only your UID.${partnerLive ? `
+        Enter code <b>${esc(CFG.referralCode)}</b> when you register so your account is attached to ${esc(CFG.shortName)}.` : ""}</p>
     </div></div></section>
 
     <section id="order-flow"><div class="wrap"><div class="feature-split"><div>
@@ -663,7 +666,7 @@
         published formulas, automated tests over the indicator maths, live-versus-closed reads labeled where repainting
         would mislead, and every approximation disclosed inside its own tool guide instead of dressed up.</p></div>
       <div class="verify-grid">
-        <div class="card verify-card rv"><b class="count" data-count="330">330</b><b class="big">Automated tests</b>
+        <div class="card verify-card rv"><b class="count" data-count="454">454</b><b class="big">Automated tests</b>
           <p>Indicator, chart-geometry, sector and data-layer suites run against the shipped code — known-answer fixtures, not snapshots of our own output.</p></div>
         <div class="card verify-card rv" style="--d:1"><b class="count" data-count="14">14</b><b class="big">Timeframes</b>
           <p>1m to monthly, live and closed-candle reads distinguished wherever repainting would mislead.</p></div>
@@ -750,7 +753,7 @@
           <p style="margin-top:16px"><a class="btn small" href="#/signup">Join free — unlock all 17 tools</a>
           <a class="btn ghost small" href="#/about">About FFT</a>
           <a class="btn ghost small" href="#/corrections">Corrections policy</a>
-          <a class="btn ghost small" href="${esc(CFG.discordUrl || "#community")}"${/^https?:/.test(CFG.discordUrl || "") ? ' target="_blank" rel="noopener"' : ""}>Join the Discord${/^https?:/.test(CFG.discordUrl || "") ? " ↗" : " (link soon)"}</a></p></div>
+          ${/^https?:/.test(CFG.discordUrl || "") ? `<a class="btn ghost small" href="${esc(CFG.discordUrl)}" target="_blank" rel="noopener">Join the Discord ↗</a>` : ""}</p></div>
         <div class="panel rv" style="--d:1"><h3 style="font-size:20px;margin-bottom:8px">Start where it is free</h3>
           <p class="muted" style="line-height:1.75">Three tools need no account at all. Run the
           Sector Screener, score a coin on the Confluence Dashboard, size the idea — then decide
@@ -879,7 +882,7 @@
         const decay = Math.exp(-i / 26);
         const wall = (i === 9 || i === 18 || i === 31 || i === 42) ? 1.9 : 1;
         const qty = Math.max(0.12, (1.15 + 3.4 * decay) * (0.55 + rnd() * 0.9) * wall);
-        out.push([base * (1 + side * i * 0.00035), qty]);
+        out.push([base * (1 + side * (0.00002 + i * 0.0003)), qty]);
       }
       return out;
     };
@@ -920,12 +923,20 @@
         hero.demo = !!feed.demo;
         hero.stale = !!feed.stale;
         hero.ageMs = +feed.ageMs || 0;
+        hero.venueChanged = !!(hero.venue && feed.venue && hero.venue !== feed.venue);
         hero.venue = feed.venue || "";
-        hero.last = +feed.lastPrice || (hero.bids[0][0] + hero.asks[0][0]) / 2;
-        hero.change = isFinite(+feed.priceChangePercent) ? +feed.priceChangePercent : hero.change;
-        hero.funding = isFinite(+feed.fundingRate) ? +feed.fundingRate : null;
-        hero.oi = isFinite(+feed.openInterest) && +feed.openInterest ? +feed.openInterest : null;
-        hero.vol24 = isFinite(+feed.volume24h) && +feed.volume24h ? +feed.volume24h : null;
+        /* Same-snapshot coherence: if the ticker last trade sits outside
+           the book by more than the spread (parallel calls, fast tape),
+           headline shows the book mid so price, ladder and spread agree. */
+        const _mid = (hero.bids[0][0] + hero.asks[0][0]) / 2;
+        const _spread = hero.asks[0][0] - hero.bids[0][0];
+        hero.last = (+feed.lastPrice > 0 &&
+          Math.abs(+feed.lastPrice - _mid) <= Math.max(_spread, _mid * 0.0002))
+          ? +feed.lastPrice : _mid;
+        hero.change = feed.priceChangePercent != null && isFinite(+feed.priceChangePercent) ? +feed.priceChangePercent : hero.change;
+        hero.funding = feed.fundingRate != null && isFinite(+feed.fundingRate) ? +feed.fundingRate : null;
+        hero.oi = feed.openInterest != null && isFinite(+feed.openInterest) && +feed.openInterest ? +feed.openInterest : null;
+        hero.vol24 = feed.volume24h != null && isFinite(+feed.volume24h) && +feed.volume24h ? +feed.volume24h : null;
       } else {
         /* Fallback: depth + ticker in parallel, first paint never waits
            on a slow second call. */
@@ -966,13 +977,13 @@
        wildly when one side's levels span a wider price range. */
     const midPx = hero.bids.length && hero.asks.length
       ? (hero.bids[0][0] + hero.asks[0][0]) / 2 : hero.last;
-    const inWin = r => !midPx || Math.abs(r[0] / midPx - 1) <= 0.0015;
-    const bidQty = hero.bids.filter(inWin).reduce((a, r) => a + r[1], 0);
-    const askQty = hero.asks.filter(inWin).reduce((a, r) => a + r[1], 0);
+    void midPx;
+    const bidQty = hero.bids.slice(0, 50).reduce((a, r) => a + r[1], 0);
+    const askQty = hero.asks.slice(0, 50).reduce((a, r) => a + r[1], 0);
     const spread = hero.bids.length && hero.asks.length ? hero.asks[0][0] - hero.bids[0][0] : 0;
     const rawPct = bidQty + askQty > 0 ? bidQty / (bidQty + askQty) * 100 : 50;
     hero.bidPctSmooth = hero.bidPctSmooth == null ? rawPct
-      : hero.bidPctSmooth * 0.65 + rawPct * 0.35;
+      : hero.bidPctSmooth * 0.78 + rawPct * 0.22;
     const bidPct = Math.round(hero.bidPctSmooth);
     const vals = [
       hero.last ? fmtPx(hero.last) : "—",
@@ -998,7 +1009,7 @@
             mid = bal.querySelector(".bb-mid");
       if (bids) { bids.style.width = bidPct + "%"; bids.textContent = "Bids " + bidPct + "%"; }
       if (asks) asks.textContent = "Asks " + (100 - bidPct) + "%";
-      if (mid) mid.textContent = "±0.15% window · smoothed";
+      if (mid) mid.textContent = "Top 50 levels · smoothed";
     }
     const chipD = $("chip-depth"), chipOi = $("chip-oi");
     if (chipD) chipD.textContent = bidPct + "% bids";
@@ -1011,7 +1022,7 @@
     if (dot) dot.className = "live-dot" + (hero.demo ? " demo" : "");
     if (venue) venue.textContent = hero.demo
       ? "simulated depth · live feed unreachable from this browser"
-      : `${hero.venue ? hero.venue + " · " : ""}public API · refreshes every 2.5s`;
+      : `${hero.venue ? hero.venue + " · " : ""}public API · refreshes every 2.5s${hero.venueChanged ? " · venue switched" : ""}`;
     if (demo) demo.textContent = hero.demo
       ? "Live feed unreachable from this browser, so this is a coherent simulated book at the last known price level — labeled, never passed off as live."
       : "";
@@ -1020,8 +1031,9 @@
     const el = $("hero-ladder"); if (!el || !hero.bids.length) return;
     buildLadder(el, 6, 6, true);
     const spread = hero.asks.length && hero.bids.length ? hero.asks[0][0] - hero.bids[0][0] : 0;
+    const mid = hero.asks.length ? (hero.bids[0][0] + hero.asks[0][0]) / 2 : hero.last;
     updateLadder(el, hero.asks.slice(0, 6).reverse(), hero.bids.slice(0, 6),
-                 hero.last, spread);
+                 mid, spread);
   }
   async function maybeTicker() {
     const el = $("hero-ticker"); if (!el) return;
@@ -1276,8 +1288,10 @@
     const plot = { x: 46, y: 26, w: w - 46 - 16, h: h - 26 - 34 };
     /* Log scale with smoothed ceiling: one new wall no longer rescales
        all 100 bars in a single frame. */
-    const cap = Math.max(...rows.map(r => r.q), 0.01);
-    const targetLogMax = Math.log1p(cap * 1.15);
+    const sortedQ = rows.map(r => r.q).sort((a, b) => a - b);
+    const p92 = sortedQ[Math.min(sortedQ.length - 1, Math.floor(sortedQ.length * 0.92))] || 0.01;
+    const cap = Math.max(p92 * 1.9, 0.01);
+    const targetLogMax = Math.log1p(cap);
     if (!hero.logMax) hero.logMax = targetLogMax;
     const logMax = hero.logMax;
     ctx.font = '11px "JetBrains Mono",ui-monospace,monospace';
@@ -1293,7 +1307,7 @@
     const slot = plot.w / rows.length;
     const midX = plot.x + slot * bids.length;
     rows.forEach((r, i) => {
-      const capped = false;
+      const capped = Math.log1p(r.dq) > logMax;
       const bh = Math.max(3, plot.h * Math.min(1, Math.log1p(r.dq) / logMax));
       const x = plot.x + slot * i, y = plot.y + plot.h - bh;
       const bw = Math.max(1.5, slot - 1.6);
@@ -1362,8 +1376,9 @@
       });
       hero.dispBids = approach(hero.dispBids, hero.bids);
       hero.dispAsks = approach(hero.dispAsks, hero.asks);
-      const cap = Math.max(...hero.bids.map(r => r[1]), ...hero.asks.map(r => r[1]), 0.01);
-      const targetLogMax = Math.log1p(cap * 1.15);
+      const allQ = hero.bids.concat(hero.asks).map(r => r[1]).sort((a, b) => a - b);
+      const p92 = allQ[Math.min(allQ.length - 1, Math.floor(allQ.length * 0.92))] || 0.01;
+      const targetLogMax = Math.log1p(Math.max(p92 * 1.9, 0.01));
       if (!hero.logMax) hero.logMax = targetLogMax;
       hero.logMax += (targetLogMax - hero.logMax) * k;
       if (Math.abs(targetLogMax - hero.logMax) > 0.001) moving = true;
@@ -1459,20 +1474,21 @@
     const guide = tool.guide || { intro: tool.desc || "", bullets: [], faqs: [] };
     const faqs = (guide.faqs || []).concat([
       ["Is it free?", tool.free
-        ? `Yes — the ${tool.name} opens with no signup. The other tools unlock free with a ${CFG.partnerName} referral account (code ${CFG.referralCode}) and your UID.`
-        : `Yes — the ${tool.name} is part of the free account: open ${CFG.partnerName} through our referral (code ${CFG.referralCode}), enter your UID at signup, and all 17 tools unlock. No paid plan, no card.`],
+        ? `Yes — the ${tool.name} opens with no signup. The other tools unlock free with a partner-exchange UID.`
+        : `Yes — the ${tool.name} is part of the free account: ${partnerLive ? `open ${CFG.partnerName} through our referral (code ${CFG.referralCode})` : "create a free account"}, enter your partner-exchange UID at signup, and all 17 tools unlock. No paid plan, no card.`],
       ["What if an exchange is blocked in my region?",
        "Tools try public endpoints from your browser with automatic fallback. A venue that is region-blocked shows as unavailable instead of being faked, and if no live feed is reachable you get clearly-labeled simulated data with identical tool logic."]
     ]);
     const related = relatedTools(tool);
-    const shellBar = { "sector-screener": "none", "position-size": "none",
-      "confluence-dashboard": "refresh" }[tool.id] || "full";
+    /* Every symbol tool ships its own picker; shell keeps only Refresh
+       + updated stamp (no duplicate Symbol/Timeframe controls). */
+    const shellBar = { "sector-screener": "none", "position-size": "none" }[tool.id] || "refresh";
     view.innerHTML = `<div class="wrap tool-head${tool.id === "position-size" ? " tool-narrow" : ""}">
       <a href="#tools" class="crumb">← All tools</a>
       <div class="tool-title-row">
         ${icon(tool.id)}
         <h1>${esc(tool.name)}</h1>
-        <span class="pill ${tool.free ? "free" : "gated"}">${tool.free ? "Free · no signup" : esc(CFG.partnerName) + " referral required"}</span>
+        <span class="pill ${tool.free ? "free" : "gated"}">${tool.free ? "Free · no signup" : partnerLive ? esc(CFG.partnerName) + " referral required" : "Free account"}</span>
         ${(tool.tags || []).map(x => `<span class="tag">${esc(x)}</span>`).join("")}
       </div>
       <p class="tool-lead">${esc(tool.headline || tool.desc || "")}</p>
@@ -1645,8 +1661,8 @@
     const guide = tool.guide || { intro: tool.desc || "", bullets: [], faqs: [] };
     const faqs = (guide.faqs || []).concat([
       ["Is it free?", tool.free
-        ? `Yes — the ${tool.name} opens with no signup. The other tools unlock free with a ${CFG.partnerName} referral account (code ${CFG.referralCode}) and your UID.`
-        : `Yes — the ${tool.name} is part of the free account: open ${CFG.partnerName} through our referral (code ${CFG.referralCode}), enter your UID at signup, and all 17 tools unlock. No paid plan, no card.`],
+        ? `Yes — the ${tool.name} opens with no signup. The other tools unlock free with a partner-exchange UID.`
+        : `Yes — the ${tool.name} is part of the free account: ${partnerLive ? `open ${CFG.partnerName} through our referral (code ${CFG.referralCode})` : "create a free account"}, enter your partner-exchange UID at signup, and all 17 tools unlock. No paid plan, no card.`],
       ["What if an exchange is blocked in my region?",
        "Tools try public endpoints from your browser with automatic fallback. A venue that is region-blocked shows as unavailable instead of being faked, and if no live feed is reachable you get clearly-labeled simulated data with identical tool logic."]
     ]);
@@ -1661,7 +1677,7 @@
         <span class="crumb"> / ${esc(TOOL_CATS[tool.id] || "Tools")}</span></div>
       <div class="feature-hero" style="padding-top:26px">
         <div>
-          <span class="pill ${tool.free ? "free" : "gated"}">${tool.free ? "Free · no signup" : esc(CFG.partnerName) + " referral required"}</span>
+          <span class="pill ${tool.free ? "free" : "gated"}">${tool.free ? "Free · no signup" : partnerLive ? esc(CFG.partnerName) + " referral required" : "Free account"}</span>
           <h1>${titleHtml}</h1>
           <p class="lead" style="color:var(--muted);font-size:18px;line-height:1.7;max-width:620px">${esc(tool.headline || tool.desc || "")}</p>
           <p style="color:var(--muted);line-height:1.75;max-width:620px;margin-top:14px">${esc(guide.intro || tool.desc || "")}</p>
@@ -1769,7 +1785,22 @@
       return { kind: "sectors", demo: all.source === "demo",
         stale: !!all.stale, ageMs: all.ageMs || 0, rows: picked };
     }
-    if (["rsi-screener", "futures-screener", "trend-screener"].includes(id)) {
+    if (id === "rsi-screener") {
+      const rows = await Promise.all(PREVIEW_MAJORS.map(async s2 => {
+        try {
+          const cs = await A.klines(s2, "1h", 220, "futures");
+          const closes = (cs || []).map(c => c.close);
+          const r = IND.rsi ? IND.rsi(closes.slice(0, -1), 14) : [];
+          const vals = r.filter(v => v !== null && isFinite(v));
+          return vals.length ? { sym: s2.replace(/USDT$/, ""), rsi: vals[vals.length - 1],
+            px: closes[closes.length - 1] } : null;
+        } catch (e) { return null; }
+      }));
+      const okRows = rows.filter(Boolean);
+      if (okRows.length < 4) throw new Error("no rsi");
+      return { kind: "rsi", demo: !!(A.isDemo && A.isDemo()), rows: okRows };
+    }
+    if (["futures-screener", "trend-screener"].includes(id)) {
       const strip = A.tickerStrip ? await A.tickerStrip(PREVIEW_MAJORS) : null;
       if (!strip || !strip.length) throw new Error("no strip");
       return { kind: "majors", demo: !!strip.demo,
@@ -1832,9 +1863,11 @@
       label("BTCUSDT depth · size in BTC", 4, h - 2, GREY);
       return;
     }
-    if (d.kind === "sectors" || d.kind === "majors") {
+    if (d.kind === "sectors" || d.kind === "majors" || d.kind === "rsi") {
       const rows = d.kind === "sectors"
         ? d.rows.map(r => ({ name: r.name, v: r.med, extra: r.n + " coins" }))
+        : d.kind === "rsi"
+        ? d.rows.map(r => ({ name: r.sym, v: r.rsi - 50, disp: r.rsi.toFixed(1), extra: "$" + fmtPx(r.px) }))
         : d.rows.map(r => ({ name: r.sym, v: r.ch, extra: "$" + fmtPx(r.px) }));
       const max = Math.max(...rows.map(r => Math.abs(r.v)), 0.1);
       const rh = (h - 24) / rows.length;
@@ -1856,14 +1889,14 @@
         ctx.fillStyle = r.v >= 0 ? "rgba(34,197,94,.75)" : "rgba(244,63,94,.75)";
         ctx.fillRect(r.v >= 0 ? midX : midX - bw, y + 2, Math.max(2, bw), rh - 6);
         label(trunc(r.name, nameW - 4), nameW, y + rh - 6, TXT, "right");
-        label(pct(r.v), w - 62, y + rh - 6,
+        label(r.disp || pct(r.v), w - 62, y + rh - 6,
           r.v >= 0 ? "#86efac" : "#fda4af", "right");
         if (d.kind === "majors")
           label(trunc(r.extra, 54), w - 4, y + rh - 6, GREY, "right");
         else
           label(trunc(r.extra, 54), w - 4, y + rh - 6, GREY, "right");
       });
-      label(d.kind === "sectors" ? "Sector median 24H change" : "Majors · 24H change", 4, h - 2, GREY);
+      label(d.kind === "sectors" ? "Sector median 24H change" : d.kind === "rsi" ? "RSI 14 · 1H closed · bar = distance from 50" : "Majors · 24H change", 4, h - 2, GREY);
       return;
     }
     if (d.kind === "verdict") {
@@ -1953,11 +1986,11 @@
         ctx.fillRect(76, y + 1, Math.max(2, bw2), Math.max(2, bh - 2));
         if (i % 7 === 0 || i === poc)
           label(fmtPx(lo + (hi - lo) * i / bins), 70, y + bh - 2, i === poc ? "#ffb17a" : GREY, "right");
-        if (i === poc) label("POC", 84 + bw2, y + bh - 2, "#ffb17a");
+        if (i === poc) label("POC " + fmtPx(lo + (hi - lo) * (poc + 0.5) / bins), 84 + bw2, y + bh - 2, "#ffb17a");
       }
       label(id === "tpo" ? "Time-at-price shape from live candles" :
         id === "confluence-zones" ? "Value shelves where zones stack" :
-        "Volume by price · POC in orange", 4, h - 2, GREY);
+        "Volume by price · 15m candles, last 520 · POC in orange", 4, h - 2, GREY);
       return;
     }
     if (id === "fibonacci") {
@@ -2064,8 +2097,8 @@
     pageShell("Learn", "Guides", "Fourteen plain-English guides on order flow, profiles, " +
       "screening and sizing — each tied to the tool that draws it, each stating where the method breaks.",
       `<div class="filter-tabs" id="guide-filters" role="tablist" aria-label="Filter guides">
-        ${["All", "Order flow", "Profiles", "Screeners", "Risk", "Research"].map((c, i) =>
-          `<button role="tab" data-filter="${c}" class="${i === 0 ? "active" : ""}" aria-selected="${i === 0}">${c}<span class="cnt">${c === "All" ? guides.length : guides.filter(g => g.topic === c || g.tag === c).length}</span></button>`).join("")}
+        ${["All", ...new Set(guides.map(g => g.topic || g.tag))].map((c, i) =>
+          `<button role="tab" data-filter="${c}" class="${i === 0 ? "active" : ""}" aria-selected="${i === 0}">${c}<span class="cnt">${c === "All" ? guides.length : guides.filter(g => (g.topic || g.tag) === c).length}</span></button>`).join("")}
       </div>
       <div class="grid guides-grid" id="guides-grid" style="padding-bottom:20px">${guides.map((g, i) =>
         `<article class="card rv" data-tag="${esc(g.topic || g.tag)}" data-kind="${esc(g.tag)}" style="--d:${i % 3}">
@@ -2248,7 +2281,7 @@
               No install, no API keys, no card.</p>
             <div class="steps three" style="margin-top:30px">
               <div class="card step"><div class="num">1</div><h3>Join ${esc(CFG.partnerName)}</h3>
-                <p>Open your account through our link with code <b>${esc(CFG.referralCode)}</b>.</p></div>
+                <p>${partnerLive ? `Open your account through our link with code <b>${esc(CFG.referralCode)}</b>.` : "Use your partner-exchange account — no password, API keys or funds are ever asked for."}</p></div>
               <div class="card step"><div class="num">2</div><h3>Copy your UID</h3>
                 <p>It sits in your ${esc(CFG.partnerName)} profile — a public account number, not a password.</p></div>
               <div class="card step"><div class="num">3</div><h3>Unlock here</h3>

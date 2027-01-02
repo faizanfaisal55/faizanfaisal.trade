@@ -1,6 +1,6 @@
 # Faizan Faisal Trades (FFT) — Crypto Order Flow Terminal
 
-**v4.4.1** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
+**v4.5** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
 Live preview: https://faizanfaisal55.github.io/faizanfaisal.trade/
 
 A static, no-build-step website: a homepage plus 17 in-browser crypto
@@ -43,7 +43,7 @@ use it).
 index.html            Page shell, meta/canonical (faizanfaisal.trade), unlock modal
 assets/config.js      ONE place to rebrand: name, short name, domain, referral
                       code, partner name/link, symbols, 14 timeframes
-assets/styles.css     v4.4 single-layer design system (Archivo Expanded /
+assets/styles.css     v4.5 single-layer design system (Archivo Expanded /
                       Inter / JetBrains Mono, reference tokens, house easing)
 assets/terrain.js     Animated voxel hero: dependency-free WebGL instanced
                       boxes (60x32 / 36x20, sine+Gaussian heights, trench,
@@ -59,15 +59,16 @@ assets/indicators.js  Pure indicator math (EMA, RSI, OBV, VWAP, ATR, volume
 assets/api.js         Public API layer: Binance → Bybit → OKX fallback,
                       14 timeframes, exact rolling change, stale-cache fallback,
                       coherent labeled simulated data
-assets/sectors-data.js  25-sector / 1,092-coin mapping (CoinGecko-derived)
+assets/sectors-data.js  26-sector / 1,092-coin mapping (CoinGecko-derived)
 assets/exchanges.js   Aggregated depth (7 venues), whale prints, liquidation WS
+assets/drawings.js    36 drawing tools catalog/geometry + heatmap archive
 assets/tools.js       The 17 tools (renderers + original guide/FAQ per tool)
 assets/app.js         Hash router (#/ home, #/feature/<id> marketing pages,
                       #/tool/<id> apps, #/guides + #/guide/<slug>, #/compare,
                       #/about etc., #/login #/signup #/dashboard), homepage,
                       auth/unlock, command palette (Ctrl/Cmd+K)
-tests/                Node test suites (330 tests, see below)
-docs/parity-checklist.md   parity vs reference incl. v4.4 polish pass
+tests/                Node test suites (454 tests, see below)
+docs/parity-checklist.md   parity vs reference incl. v4.5 polish pass
 docs/accuracy-report.md    Measured accuracy results + reference cross-check
 docs/reference-capture.md  Reference-site capture the parity work was based on
 tools/screenshot.mjs  Headless-Chrome visual QA (see docs/screenshot-howto.md)
@@ -111,7 +112,7 @@ detail and measured results in `docs/accuracy-report.md`:
   dots only beyond ±53 on closed candles, ZigZag 2.5×ATR confirmed
   swings (no repaint), true median, iterative 20%-cap cap-weighting,
   exact-timestamp rolling change (price precisely X hours ago).
-- **330 automated tests** over the shipped code: known-answer fixtures
+- **454 automated tests** over the shipped code: known-answer fixtures
   computed by hand/Python independently of the JS (EMA, RSI on Wilder's
   published series, ATR, VWAP, value area, Cipher B, TPO), chart
   geometry, sector mapping, data layer, terrain field/pacing and page
@@ -169,8 +170,9 @@ Approximations, labeled inside each tool's guide:
 - **Footprint / whale bubbles** are rebuilt from public trade archives
   over a recent window; candles outside the returned tape are marked
   "no tape", never filled with invented trades. The **liquidity
-  heatmap** records depth from page-open; pre-open depth history is
-  not published by exchanges.
+  heatmap** records depth on this device and keeps a local archive
+  across reloads (~2.5h at 12s cadence, gaps blank); pre-record depth
+  history is not published by exchanges.
 - **Volume profile / TPO volume rows** spread each candle's volume
   across the price rows it spans (finest practical source candles:
   1m daily → 12h yearly). TPO time rows are exact given the candles.
@@ -178,9 +180,9 @@ Approximations, labeled inside each tool's guide:
   unknown — labeled as such — on Bybit/OKX candles.
 - **Sector map** assignment is editorial (CoinGecko categories,
   hand-merged) and drifts; weights use live caps when available.
-- **Drawing tools**: 5 (trendline, horizontal, rectangle, Fibonacci,
-  erase) + price alerts, saved per symbol on-device — not the
-  reference's 35+.
+- **Drawing tools**: 36 working tools (lines, channels, shapes,
+  Fibonacci/Gann, measure/position, annotations) with selection,
+  drag-edit, undo/redo and per-symbol on-device persistence.
 - **Accounts/unlock** are browser-only. Real referral/UID verification
   needs the partner affiliate API + a backend.
 - **No geo relay**: region-blocked venues fall back, serve stale-cache,
@@ -188,7 +190,7 @@ Approximations, labeled inside each tool's guide:
   browser-only build.
 
 Full gap list with reasons: `docs/parity-checklist.md`
-(see the v4.4 status block).
+(see the v4.5 status block).
 
 ## Phase 3 (backend + launch)
 
@@ -209,14 +211,15 @@ Full gap list with reasons: `docs/parity-checklist.md`
 for f in assets/*.js; do node --check "$f"; done
 node tests/accuracy.test.js     # 65 known-answer / formula tests
 node tests/charts.test.js       # 66 chart scaling/axis/geometry tests
-node tests/indicators.test.js   # 51 indicator tests
-node tests/sectors.test.js      # 21 sector mapping + cap-weight tests
+node tests/indicators.test.js   # 58 indicator tests
+node tests/sectors.test.js      # 27 sector mapping + cap-weight tests
 node tests/data-layer.test.js   # 91 heroFeed/ticker/aggregated-depth/stale-cache tests
 node tests/terrain.test.js      # 29 terrain field/pacing + pages tests
-# 330 passed, 0 failed (2027-01-02)
+node tests/drawings.test.js    # 118 drawing geometry/archive tests
+# 454 passed, 0 failed (2027-01-02)
 
 # Visual QA (home + 17 tools + pages, desktop 1440 + mobile 390):
-OUT_DIR=docs/screenshots-v44 node tools/screenshot.mjs
+OUT_DIR=docs/screenshots-v45 node tools/screenshot.mjs
 ```
 
 ## Disclaimer
