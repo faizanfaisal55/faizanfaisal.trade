@@ -24,6 +24,9 @@
  *    hourly price path per symbol anchored to a fixed epoch, so the
  *    same symbol shows the same price in every tool/timeframe/ticker/
  *    depth at the same moment. Demo data is always labeled "demo".
+ *  - v4.1 heroFeed()/tickerStrip(): single-venue fast path,
+ *    Bybit -> OKX -> Binance, first success wins, <=2.5s per venue,
+ *    last-good (stale:true) before demo. See block comment below.
  */
 (function (global) {
   "use strict";
@@ -86,12 +89,22 @@
 
   async function getJson(url, timeoutMs = 9000) {
     const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const t = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
-    try {
+    let t = null;
+    const work = (async () => {
       const r = await fetch(url, ctl ? { signal: ctl.signal } : undefined);
       if (!r.ok) throw new Error("HTTP " + r.status);
-      return await r.json();
-    } finally { if (t) clearTimeout(t); }
+      return r.json();
+    })();
+    /* Race the timeout as well as aborting: a fetch that ignores the
+       abort signal (hung socket, some proxies) must not hang callers. */
+    const timeout = new Promise((_, reject) => {
+      t = setTimeout(() => {
+        if (ctl) { try { ctl.abort(); } catch (e) {} }
+        reject(new Error("timeout after " + timeoutMs + "ms"));
+      }, timeoutMs);
+    });
+    try { return await Promise.race([work, timeout]); }
+    finally { if (t) clearTimeout(t); }
   }
 
   const normMarket = m => (m === true || m === "futures" || m === "perp" || m === "linear" ? "futures" : "spot");
@@ -866,8 +879,294 @@
     return null;
   }
 
+  /* ---------------- fast hero feed + ticker strip (v4.1) ----------------
+   * heroFeed(symbol, opts{timeoutMs}) — ONE venue at a time, canonical
+   * order Bybit -> OKX -> Binance (perpetual/linear books, matching the
+   * reference hero). Returns on the FIRST venue that answers; never
+   * waits for the slowest. Per-venue timeout default 2000ms, clamped
+   * to <=2500ms. After a venue succeeds for a symbol it is tried first
+   * on the next poll (so a geo-blocked Bybit does not add its timeout
+   * to every tick for visitors who can only reach OKX/Binance); the
+   * remaining venues keep canonical order. Within a venue, ticker +
+   * book run in parallel; funding/OI/contract-size are best-effort
+   * auxiliaries waited on for at most 350ms past the primary and
+   * degrade to null, never blocking
+   * or failing the hero. No jitter is added anywhere in this path.
+   *
+   * Result: { venue:"bybit"|"okx"|"binance"|"demo", source:venue,
+   *   symbol, lastPrice (full precision), priceChangePercent (percent
+   *   units, 1.23 = +1.23%), fundingRate (fraction, 0.0001 = 0.01%,
+   *   or null), openInterest (USD, or null), volume24h (USD/quote),
+   *   bestBid, bestAsk, mid, spread, spreadPct,
+   *   bids/asks: [[price, qtyBase]...] top 50 best-first,
+   *   bidQty, askQty (sums over returned levels), bidPct/askPct
+   *   (0-100), qtyUnit:"base"|"contracts", ts (receipt ms), venueTs,
+   *   stale:false, ageMs:0, demo:false }
+   * On transient failure of every venue: last-good copy with
+   * stale:true + ageMs (demo:false). Demo (demo:true, venue:"demo",
+   * fundingRate/openInterest null) only when no venue has EVER
+   * succeeded for that symbol, or forceDemo is on.
+   *
+   * tickerStrip(symbols, opts{timeoutMs}) — [{symbol, lastPrice,
+   * priceChangePercent, venue, demo}] in requested order (symbols a
+   * venue does not list are omitted) from ONE request to ONE venue,
+   * same venue order/timeout/stickiness. Array carries .source/.venue/
+   * .ts/.stale/.ageMs/.demo. Last-good strip on failure (stale:true);
+   * demo rows only if never succeeded. Default symbols: 10 majors. */
+  const HERO_ORDER = ["bybit", "okx", "binance"];
+  const heroLastGood = new Map();   /* symbol -> result */
+  const heroPreferred = new Map();  /* symbol -> venue */
+  const okxCtVal = new Map();       /* instId -> {ctVal, ctValCcy} */
+  let stripLastGood = null;         /* {key, rows, venue, ts} */
+  let stripPreferred = null;
+  const STRIP_DEFAULT = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
+    "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT", "NEARUSDT"];
+
+  const heroTimeout = opts =>
+    Math.max(50, Math.min(2500, (opts && opts.timeoutMs) || 2000));
+  const venueOrder = preferred => preferred
+    ? [preferred, ...HERO_ORDER.filter(v => v !== preferred)]
+    : HERO_ORDER.slice();
+  const numOrNull = v => { const n = +v; return isFinite(n) ? n : null; };
+
+  function normLevels(raw, isBid, qtyScale = 1) {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map(x => [+x[0], +x[1] * qtyScale])
+      .filter(x => isFinite(x[0]) && isFinite(x[1]) && x[0] > 0 && x[1] > 0)
+      .sort((a, b) => isBid ? b[0] - a[0] : a[0] - b[0])
+      .slice(0, 50);
+  }
+  function heroResult(f) {
+    const bids = f.bids, asks = f.asks;
+    if (!(f.lastPrice > 0) || !bids.length || !asks.length)
+      throw new Error("hero: incomplete " + f.venue + " payload");
+    const bestBid = bids[0][0], bestAsk = asks[0][0];
+    const bidQty = bids.reduce((a, x) => a + x[1], 0);
+    const askQty = asks.reduce((a, x) => a + x[1], 0);
+    const mid = (bestBid + bestAsk) / 2;
+    return {
+      venue: f.venue, source: f.venue, symbol: f.symbol,
+      lastPrice: f.lastPrice, priceChangePercent: f.priceChangePercent,
+      fundingRate: f.fundingRate != null ? f.fundingRate : null,
+      openInterest: f.openInterest != null ? f.openInterest : null,
+      volume24h: f.volume24h != null ? f.volume24h : null,
+      bestBid, bestAsk, mid, spread: bestAsk - bestBid,
+      spreadPct: mid > 0 ? (bestAsk - bestBid) / mid * 100 : null,
+      bids, asks, bidQty, askQty,
+      bidPct: bidQty + askQty > 0 ? bidQty / (bidQty + askQty) * 100 : null,
+      askPct: bidQty + askQty > 0 ? askQty / (bidQty + askQty) * 100 : null,
+      qtyUnit: f.qtyUnit || "base",
+      ts: Date.now(), venueTs: f.venueTs || null,
+      stale: false, ageMs: 0, demo: f.venue === "demo"
+    };
+  }
+  const auxJson = (url, timeoutMs) =>
+    getJson(url, Math.min(timeoutMs, 1500)).catch(() => null);
+  /* Auxiliaries (funding/OI/ctVal) start in parallel with the primary
+     ticker+book, but the hero waits at most 350ms past the primary
+     for them — a slow auxiliary degrades to null for this poll
+     instead of delaying first paint. Late ctVal still lands in cache
+     via its .then handler. */
+  const auxGrace = auxDone => Promise.race([
+    auxDone, new Promise(r => setTimeout(r, 350))
+  ]);
+
+  async function heroBybit(symbol, timeoutMs) {
+    const [tick, book] = await Promise.all([
+      getJson(`${BYBIT}/market/tickers?category=linear&symbol=${symbol}`, timeoutMs),
+      getJson(`${BYBIT}/market/orderbook?category=linear&symbol=${symbol}&limit=50`, timeoutMs)
+    ]);
+    if (!tick || tick.retCode !== 0 || !tick.result || !tick.result.list.length)
+      throw new Error("Bybit hero ticker: " + ((tick && tick.retMsg) || "shape"));
+    if (!book || book.retCode !== 0 || !book.result) throw new Error("Bybit hero book");
+    const t = tick.result.list[0];
+    return heroResult({
+      venue: "bybit", symbol, lastPrice: +t.lastPrice,
+      priceChangePercent: +t.price24hPcnt * 100,
+      fundingRate: numOrNull(t.fundingRate),
+      openInterest: numOrNull(t.openInterestValue), /* already USD */
+      volume24h: numOrNull(t.turnover24h),
+      bids: normLevels(book.result.b, true), asks: normLevels(book.result.a, false),
+      venueTs: numOrNull(tick.result.time) || numOrNull(book.result.ts)
+    });
+  }
+  async function heroOkx(symbol, timeoutMs) {
+    const inst = okxInst(symbol, "futures");
+    const aux = { funding: null, oi: null };
+    const auxDone = Promise.all([
+      auxJson(`${OKX}/public/funding-rate?instId=${inst}`, timeoutMs)
+        .then(v => { aux.funding = v; }),
+      auxJson(`${OKX}/public/open-interest?instType=SWAP&instId=${inst}`, timeoutMs)
+        .then(v => { aux.oi = v; }),
+      okxCtVal.has(inst) ? Promise.resolve()
+        : auxJson(`${OKX}/public/instruments?instType=SWAP&instId=${inst}`, timeoutMs)
+          .then(info => {
+            if (info && info.code === "0" && info.data.length) {
+              const ct = { ctVal: +info.data[0].ctVal, ctValCcy: info.data[0].ctValCcy };
+              if (ct.ctVal > 0) okxCtVal.set(inst, ct);
+            }
+          })
+    ]);
+    const [tick, book] = await Promise.all([
+      getJson(`${OKX}/market/ticker?instId=${inst}`, timeoutMs),
+      getJson(`${OKX}/market/books?instId=${inst}&sz=50`, timeoutMs)
+    ]);
+    if (!tick || tick.code !== "0" || !tick.data.length) throw new Error("OKX hero ticker");
+    if (!book || book.code !== "0" || !book.data.length) throw new Error("OKX hero book");
+    await auxGrace(auxDone);
+    const funding = aux.funding, oi = aux.oi;
+    const t = tick.data[0], last = +t.last;
+    /* OKX swap book size is in contracts; convert to base qty via
+       ctVal (cached after first success). If ctVal is unknown the
+       quantities stay in contracts and qtyUnit says so — bidPct is
+       unaffected either way. */
+    const ct = okxCtVal.get(inst) || null;
+    const scale = ct && ct.ctValCcy === baseOf(symbol) ? ct.ctVal : 1;
+    const f = funding && funding.code === "0" && funding.data.length ? funding.data[0] : null;
+    const o = oi && oi.code === "0" && oi.data.length ? oi.data[0] : null;
+    return heroResult({
+      venue: "okx", symbol, lastPrice: last,
+      priceChangePercent: +t.open24h > 0 ? (last / +t.open24h - 1) * 100 : null,
+      fundingRate: f ? numOrNull(f.fundingRate) : null,
+      openInterest: o ? (numOrNull(o.oiUsd) != null ? +o.oiUsd
+        : numOrNull(o.oiCcy) != null ? +o.oiCcy * last : null) : null,
+      volume24h: numOrNull(t.volCcy24h) != null ? +t.volCcy24h * last : null,
+      bids: normLevels(book.data[0].bids, true, scale),
+      asks: normLevels(book.data[0].asks, false, scale),
+      qtyUnit: scale !== 1 ? "base" : "contracts",
+      venueTs: numOrNull(t.ts)
+    });
+  }
+  async function heroBinance(symbol, timeoutMs) {
+    const aux = { prem: null, oi: null };
+    const auxDone = Promise.all([
+      auxJson(`${FUT}/premiumIndex?symbol=${symbol}`, timeoutMs)
+        .then(v => { aux.prem = v; }),
+      auxJson(`${FUT}/openInterest?symbol=${symbol}`, timeoutMs)
+        .then(v => { aux.oi = v; })
+    ]);
+    const [tick, book] = await Promise.all([
+      getJson(`${FUT}/ticker/24hr?symbol=${symbol}`, timeoutMs),
+      getJson(`${FUT}/depth?symbol=${symbol}&limit=50`, timeoutMs)
+    ]);
+    if (!tick || !(+tick.lastPrice > 0)) throw new Error("Binance hero ticker");
+    if (!book || !Array.isArray(book.bids) || !Array.isArray(book.asks))
+      throw new Error("Binance hero book");
+    await auxGrace(auxDone);
+    const prem = aux.prem, oi = aux.oi;
+    const last = +tick.lastPrice;
+    return heroResult({
+      venue: "binance", symbol, lastPrice: last,
+      priceChangePercent: numOrNull(tick.priceChangePercent),
+      fundingRate: prem ? numOrNull(prem.lastFundingRate) : null,
+      openInterest: oi && numOrNull(oi.openInterest) != null
+        ? +oi.openInterest * last : null, /* Binance OI is base qty */
+      volume24h: numOrNull(tick.quoteVolume),
+      bids: normLevels(book.bids, true), asks: normLevels(book.asks, false),
+      venueTs: numOrNull(tick.closeTime)
+    });
+  }
+  const HERO_FETCHERS = { bybit: heroBybit, okx: heroOkx, binance: heroBinance };
+
+  function demoHero(symbol) {
+    const t = demoTicker(symbol), d = demoDepth(symbol, 50);
+    return heroResult({
+      venue: "demo", symbol, lastPrice: t.lastPrice,
+      priceChangePercent: t.priceChangePercent,
+      fundingRate: null, openInterest: null, volume24h: t.quoteVolume,
+      bids: normLevels(d.bids, true), asks: normLevels(d.asks, false)
+    });
+  }
+
+  async function heroFeed(symbol, opts = {}) {
+    symbol = symOf(symbol);
+    if (!forceDemo) {
+      const timeoutMs = heroTimeout(opts);
+      for (const venue of venueOrder(heroPreferred.get(symbol))) {
+        try {
+          const result = await HERO_FETCHERS[venue](symbol, timeoutMs);
+          heroLastGood.set(symbol, result);
+          heroPreferred.set(symbol, venue);
+          return label(result, venue, "heroFeed");
+        } catch (e) { /* next venue; first success wins */ }
+      }
+      const last = heroLastGood.get(symbol);
+      if (last) {
+        const staleCopy = { ...last, stale: true, ageMs: Date.now() - last.ts, demo: false };
+        return label(staleCopy, last.venue, "heroFeed");
+      }
+    }
+    return label(demoHero(symbol), "demo", "heroFeed");
+  }
+
+  async function stripFromVenue(venue, wanted, timeoutMs) {
+    const bySymbol = new Map();
+    if (venue === "bybit") {
+      const d = await getJson(`${BYBIT}/market/tickers?category=linear`, timeoutMs);
+      if (!d || d.retCode !== 0 || !d.result || !Array.isArray(d.result.list))
+        throw new Error("Bybit strip");
+      for (const t of d.result.list)
+        bySymbol.set(t.symbol, { lastPrice: +t.lastPrice, priceChangePercent: +t.price24hPcnt * 100 });
+    } else if (venue === "okx") {
+      const d = await getJson(`${OKX}/market/tickers?instType=SWAP`, timeoutMs);
+      if (!d || d.code !== "0" || !Array.isArray(d.data)) throw new Error("OKX strip");
+      for (const t of d.data) {
+        if (!t.instId.endsWith("-USDT-SWAP")) continue;
+        bySymbol.set(t.instId.split("-")[0] + "USDT", {
+          lastPrice: +t.last,
+          priceChangePercent: +t.open24h > 0 ? (+t.last / +t.open24h - 1) * 100 : null
+        });
+      }
+    } else {
+      const d = await getJson(`${FUT}/ticker/24hr`, timeoutMs);
+      if (!Array.isArray(d)) throw new Error("Binance strip");
+      for (const t of d)
+        bySymbol.set(t.symbol, { lastPrice: +t.lastPrice, priceChangePercent: +t.priceChangePercent });
+    }
+    const rows = wanted
+      .filter(s => bySymbol.has(s) && bySymbol.get(s).lastPrice > 0)
+      .map(s => ({ symbol: s, ...bySymbol.get(s), venue, demo: false }));
+    if (!rows.length) throw new Error(venue + " strip: none of the requested symbols");
+    return rows;
+  }
+  function stripResult(rows, venue, stale, ts) {
+    rows.source = venue; rows.venue = venue; rows.ts = ts;
+    rows.stale = !!stale; rows.ageMs = stale ? Date.now() - ts : 0;
+    rows.demo = venue === "demo";
+    return rows;
+  }
+  async function tickerStrip(symbols, opts = {}) {
+    const wanted = (Array.isArray(symbols) && symbols.length ? symbols : STRIP_DEFAULT)
+      .map(symOf);
+    const key = wanted.join(",");
+    if (!forceDemo) {
+      const timeoutMs = heroTimeout(opts);
+      for (const venue of venueOrder(stripPreferred)) {
+        try {
+          const rows = await stripFromVenue(venue, wanted, timeoutMs);
+          stripPreferred = venue;
+          stripLastGood = { key, rows: rows.map(r => ({ ...r })), venue, ts: Date.now() };
+          return label(stripResult(rows, venue, false, stripLastGood.ts), venue, "tickerStrip");
+        } catch (e) { /* next venue */ }
+      }
+      if (stripLastGood && stripLastGood.key === key) {
+        const rows = stripLastGood.rows.map(r => ({ ...r }));
+        return label(stripResult(rows, stripLastGood.venue, true, stripLastGood.ts),
+          stripLastGood.venue, "tickerStrip");
+      }
+    }
+    const rows = wanted.map(s => {
+      const t = demoTicker(s);
+      return { symbol: s, lastPrice: t.lastPrice,
+        priceChangePercent: t.priceChangePercent, venue: "demo", demo: true };
+    });
+    return label(stripResult(rows, "demo", false, Date.now()), "demo", "tickerStrip");
+  }
+
   const api = {
     klines, depth, aggTrades, aggTradesRange, ticker24, allTickers24,
+    heroFeed, tickerStrip,
     futuresMeta, fundingRate, openInterest, openInterestInfo,
     symbols, marketCaps, marketCapFor, rollingChange, rollingChanges,
     isDemo: () => demoMode,
@@ -875,11 +1174,15 @@
     sources: () => ({ ...lastSources }),
     setForceDemo: v => { forceDemo = !!v; if (forceDemo) setDemo(true); },
     isForceDemo: () => forceDemo,
-    clearCache: () => cache.clear(),
+    clearCache: () => {
+      cache.clear(); heroLastGood.clear(); heroPreferred.clear(); okxCtVal.clear();
+      stripLastGood = null; stripPreferred = null;
+    },
     BASE, TIMEFRAMES, TF_MS,
     _internals: {
       binanceKline, bybitKline, okxKline, aggregateKlines, candleStart, candleEnd,
-      demoPriceAt, demoKlines, demoTicker, demoDepth, okxInst, OKX_BAR, BYBIT_INTERVAL
+      demoPriceAt, demoKlines, demoTicker, demoDepth, okxInst, OKX_BAR, BYBIT_INTERVAL,
+      HERO_ORDER, STRIP_DEFAULT
     }
   };
 

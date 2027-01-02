@@ -15,6 +15,35 @@ real partner UID verification, Singapore geo relay, 35+ drawing tools
 (v4: 5), heatmap/depth archive, 14 long-form guides + compare/author pages,
 exact reference fonts/colors (unverifiable from text capture).
 
+
+## v4.1 status — 2027-01-02 (live-comparison fixes)
+
+Live side-by-side comparison (1920×743) found: flat hero background vs
+reference full-bleed voxel terrain; hero data slow to first paint,
+whole-dollar price, swinging aggregated depth totals; cyan accent +
+stacked nav vs orange + floating pill; oversized 2-col tool cards, no
+filter tabs, text-only feature sections; Sector Screener table below
+fold with 5-min refresh. v4.1 fixes shipped:
+
+- [x] Full-bleed voxel-terrain hero backdrop (canvas, teal front /
+  orange back, fades into near-black), headline over it
+- [x] Hero live panel: single-venue feed (Bybit → OKX → Binance, first
+  success paints, sticky venue), one-decimal price, funding / OI / 24h
+  volume / spread / bid-ask % KPIs, 12-row ladder with Mid row,
+  scrolling 10-coin ticker, log-scale depth terrain filling its panel
+- [x] Aggregated depth stabilized: fixed venue set, per-venue timeout,
+  last-good book held per venue, included/stale venues labeled
+- [x] Orange single accent, huge all-caps headline (off-white / outline
+  / orange), mono eyebrows, floating pill nav, top strip removed
+- [x] Compact 4-col tool cards + category filter tabs
+- [x] Live mini-widgets in feature sections (aggregated depth ladder
+  with clock, 24h VP with POC, RSI snapshot table), guide card visuals,
+  first FAQ expanded
+- [x] Sector Screener compact terminal: chips, progress bar, strips,
+  table above fold, cached/progressive first paint, 60s auto-refresh
+- [ ] Exact reference font still unverified (no computed-style access);
+  Archivo 900 is the closest free heavy-grotesque match
+
 ## Global / model
 - [x] 17 tools total, consistent count everywhere (fix reference 15/16 inconsistency)
 - [x] 3 no-signup tools: Sector Screener, Confluence Dashboard, Position Size Calculator

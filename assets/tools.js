@@ -2088,14 +2088,53 @@
   };
 
   /* ================================================================
-     5. SECTOR SCREENER (free)
+     5. SECTOR SCREENER (free) — compact terminal (v4.1)
+     Layout/speed pass only: the aggregation maths is unchanged
+     (exact rolling 1H/4H from 1m candles, 24H from tickers, median
+     or cap-weighted with a 20% per-coin cap, rotation = 24H rank
+     minus 1H rank). First paint is progressive (24H table as soon
+     as tickers land, 1H/4H fill in during the scan), the last
+     completed scan is cached (memory + localStorage) and painted
+     instantly on revisit while a fresh scan runs, and the tool
+     auto-refreshes every 60s (paused while the tab is hidden or
+     the tool is unmounted, via every()).
      ================================================================ */
+  /* Prefs + last-scan snapshots live outside render() so the shell's
+     periodic remount and SPA revisits keep market/weighting/sort and
+     paint instantly instead of resetting to a 14s "Scanning…". */
+  const SEC_PREFS = { market: "binance-futures", weighting: "median",
+    filter: "all", sort: { key: "h1", dir: -1 }, expanded: null };
+  const SEC_MEM = {}; /* market -> snapshot */
+  const SEC_LS_PREFIX = "fft_sector_screener_v1_";
+  function secLoadCache(market) {
+    let snap = SEC_MEM[market] || null;
+    if (!snap) {
+      try {
+        const raw = localStorage.getItem(SEC_LS_PREFIX + market);
+        if (raw) snap = JSON.parse(raw);
+      } catch (e) { snap = null; }
+    }
+    if (!snap || !isFinite(snap.t) || !snap.members ||
+        typeof snap.members !== "object" || !Object.keys(snap.members).length)
+      return null;
+    if (Date.now() - snap.t > 12 * 36e5) return null; /* too stale to show */
+    SEC_MEM[market] = snap;
+    return snap;
+  }
+  function secSaveCache(snap) {
+    try {
+      const copy = JSON.parse(JSON.stringify(snap));
+      SEC_MEM[snap.market] = copy;
+      try { localStorage.setItem(SEC_LS_PREFIX + snap.market, JSON.stringify(copy)); }
+      catch (e) { /* quota / private mode: memory cache still works */ }
+    } catch (e) { /* never let caching break the tool */ }
+  }
   const sectorScreenerTool = {
     id: "sector-screener", name: "Sector Screener", free: true, noSymbol: true, noTf: true,
     tags: ["Rotation", "25 sectors", "Spot + Futures"],
     desc: "See which crypto narrative money is rotating into: 25 sectors and 1,000+ mapped coins, ranked by exact rolling 1H, 4H and 24H change — median or cap-weighted.",
     related: ["rsi-screener", "futures-screener", "trend-screener", "confluence-dashboard"],
-    stats: [["25", "Sectors"], ["1,000+", "Coins mapped"], ["3", "Markets"], ["5 min", "Auto-refresh"]],
+    stats: [["25", "Sectors"], ["1,000+", "Coins mapped"], ["3", "Markets"], ["60s", "Auto-refresh"]],
     guide: GUIDE("Coins that share a story tend to move together. This screener maps the market into 25 sectors and ranks each sector two ways: median member change (one pumping coin cannot fake a sector) and cap-weighted change with a 20% cap per coin (where the money actually is). Changes are exact rolling windows — versus the price precisely 1H / 4H / 24H ago.",
       ["A sector leading on both 1H and 24H has the strongest momentum.",
        "Climbing the 1H ranking while still low on the day usually means fresh money rotating in — see the rotation strips.",
@@ -2105,144 +2144,421 @@
        ["How many coins are mapped?", "The full sector map (shown in the header stats); members without a live ticker on the selected market are excluded and counted."],
        ...stdFaq("Sector Screener")]),
     async render(el, ctx) {
-      const S = { market: "binance-futures", weighting: "median", sort: { key: "h1", dir: -1 },
-        expanded: null, lastUpdate: null };
+      const MARKETS = [["binance-spot", "Spot"], ["binance-futures", "Futures"],
+        ["bybit-perps", "Bybit perps"]];
+      const S = { market: MARKETS.some(m => m[0] === SEC_PREFS.market) ? SEC_PREFS.market : "binance-futures",
+        weighting: SEC_PREFS.weighting === "cap" ? "cap" : "median",
+        filter: SEC_PREFS.filter || "all",
+        sort: { key: SEC_PREFS.sort.key || "h1", dir: SEC_PREFS.sort.dir || -1 },
+        expanded: SEC_PREFS.expanded || null,
+        lastUpdate: null, scanning: false, scanId: 0, nextRefreshAt: 0,
+        showingCache: false, demoShown: false, capsState: "loading",
+        progressDone: 0, progressTotal: 0, source: null };
+      const savePrefs = () => { SEC_PREFS.market = S.market;
+        SEC_PREFS.weighting = S.weighting; SEC_PREFS.filter = S.filter;
+        SEC_PREFS.sort = { key: S.sort.key, dir: S.sort.dir };
+        SEC_PREFS.expanded = S.expanded; };
+      const chip = "display:inline-flex;align-items:center;gap:4px;padding:2px 8px;" +
+        "border:1px solid var(--line2,#2a303c);border-radius:99px;font-size:11px;" +
+        "font-family:var(--font-mono,monospace);color:var(--muted,#a7adb8);white-space:nowrap";
+      const sectorCount = (window.FFT_SECTORS || []).length || 25;
+      /* Static compact terminal header lives in the toolbar region so
+         progressive table repaints never rebuild the controls. */
       const { out, bar, alive } = mount(el, `
-        ${ctlLabel("Market")}${segHtml("sec-market",
-          [["binance-spot", "Binance spot"], ["binance-futures", "Binance futures"], ["bybit-perps", "Bybit perps"]], S.market)}
-        ${ctlLabel("Weighting")}${segHtml("sec-weight", [["median", "Median"], ["cap", "Cap-weighted (20% cap)"]], S.weighting)}
-        <button class="btn small ghost" id="sec-refresh">Refresh now</button>
-        <span class="small muted" id="sec-meta"></span>`);
-      wireSeg(bar, "sec-market", v => { S.market = v; update(); });
-      wireSeg(bar, "sec-weight", v => { S.weighting = v; renderTable(); });
-      bar.querySelector("#sec-refresh").onclick = () => { cache.clear(); update(); };
-      let rowsData = [], memberData = new Map(), caps = null, totalMapped = 0, liveCount = 0;
-      const apiMarket = () => S.market === "binance-spot" ? "spot" : "futures"; /* Bybit perps: data layer falls back to Bybit when Binance is blocked; venue pinning is not exposed */
-      async function update() {
-        out.innerHTML = `<div class="loading">Scanning 25 sectors…</div>${progressHtml("sec-prog")}`;
-        const sectorData = window.FFT_SECTORS || [];
-        totalMapped = sectorData.reduce((a, x) => a + x.coins.length, 0);
-        const [tick, capMap] = await Promise.all([tickers(apiMarket()), mcaps()]);
-        if (!alive()) return;
-        caps = capMap;
-        const tmap = new Map(tick.map(t => [t.symbol, t]));
-        const mapped = [];
-        sectorData.forEach(sec => sec.coins.forEach(c => {
-          const sym = c.s + "USDT";
-          if (tmap.has(sym)) mapped.push({ sec: sec.name, sym, base: c.s, w: c.w });
-        }));
-        liveCount = mapped.length;
-        /* exact rolling 1H/4H from one 1m series per coin, batched */
-        const changes = new Map();
-        await scan(mapped, async x => {
-          const { k } = await rollingSeries(x.sym, apiMarket(), 4);
-          changes.set(x.sym, { h1: rollingFromSeries(k, 1), h4: rollingFromSeries(k, 4) });
-        }, { concurrency: 12, onProgress: (d, t) => setProgress(out, "sec-prog", d, t, "Rolling 1H/4H for") });
-        if (!alive()) return;
-        memberData = new Map();
-        rowsData = sectorData.map(sec => {
-          const members = sec.coins.map(c => ({ base: c.s, sym: c.s + "USDT", w: c.w }))
-            .filter(m => tmap.has(m.sym))
-            .map(m => ({ ...m, price: tmap.get(m.sym).lastPrice,
-              h24: tmap.get(m.sym).priceChangePercent,
-              h1: changes.has(m.sym) ? changes.get(m.sym).h1 : null,
-              h4: changes.has(m.sym) ? changes.get(m.sym).h4 : null,
-              mcap: mcapOf(caps, m.sym) }));
-          memberData.set(sec.name, members);
+        <div style="display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center;width:100%">
+          <b style="font-size:15px;margin-right:2px">Sector Screener</b>
+          <span id="sec-chip-live" style="${chip}">● LIVE</span>
+          <span id="sec-chip-coins" style="${chip}">— coins</span>
+          <span style="${chip}">${sectorCount} sectors</span>
+          <span id="sec-chip-updated" style="${chip}">Updated —</span>
+          <span id="sec-chip-next" style="${chip}">next refresh —</span>
+        </div>
+        <div id="sec-prog" style="width:100%;height:3px;background:var(--bg2,#070a0f);
+          border-radius:99px;margin:7px 0 1px;overflow:hidden;visibility:hidden">
+          <i style="display:block;height:100%;width:0%;background:var(--accent,#ff6a00);
+            transition:width .3s"></i></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;width:100%;margin-top:6px">
+          ${ctlLabel("Market")}${segHtml("sec-market", MARKETS, S.market)}
+          ${ctlLabel("Weighting")}${segHtml("sec-weight",
+            [["median", "Median"], ["cap", "Cap-weighted"]], S.weighting)}
+          ${ctlLabel("Filter")}${selectHtml("sec-filter",
+            [["all", "All sectors"], ["in", "Rotating in"], ["out", "Rotating out"],
+             ["green", "Mostly green 24H"], ["red", "Mostly red 24H"]], S.filter)}
+          <button class="btn small ghost" id="sec-refresh" style="padding:5px 11px">Refresh</button>
+          <span class="small muted" id="sec-meta"></span>
+        </div>`);
+      bar.style.display = "block";
+      bar.style.marginBottom = "8px";
+      const filterSel = bar.querySelector("#sec-filter");
+      if (filterSel) filterSel.style.cssText = "padding:5px 8px;font-size:12.5px;border-radius:8px";
+      out.innerHTML = `<div id="sec-demo"></div><div id="sec-strips"></div>
+        <div id="sec-majors"></div>
+        <div id="sec-table"><div class="loading" style="padding:16px">Scanning ${sectorCount} sectors…</div></div>
+        <div id="sec-notes"></div>`;
+
+      let rowsData = [], memberData = new Map(), majors = [], caps = null;
+      let totalMapped = 0, liveCount = 0;
+      const apiMarketOf = m => m === "binance-spot" ? "spot" : "futures";
+      /* Bybit perps: data layer falls back to Bybit when Binance is
+         blocked; venue pinning is not exposed (noted under the table). */
+      const venueLabel = () => {
+        if (S.demoShown) return "demo data";
+        if (S.source === "bybit") return S.market === "binance-spot" ? "Bybit spot" : "Bybit perps";
+        if (S.source === "okx") return "OKX (fallback)";
+        return { "binance-spot": "Binance spot", "binance-futures": "Binance futures",
+          "bybit-perps": "Bybit perps" }[S.market] || S.market;
+      };
+      const timeSec = ts => new Date(ts).toLocaleTimeString([],
+        { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+
+      function updateChips() {
+        const set = (id, text, style) => { const n = bar.querySelector(id);
+          if (n) { n.textContent = text; if (style) n.style.cssText = chip + ";" + style; } };
+        set("#sec-chip-live",
+          (S.demoShown ? "● DEMO" : "● LIVE") + " · " + venueLabel() +
+            (S.showingCache ? " · cached" : S.scanning ? " · updating" : ""),
+          "color:" + (S.demoShown ? "var(--amber,#f5b544)" : "var(--green,#16c784)") +
+            ";border-color:" + (S.demoShown ? "rgba(245,181,68,.5)" : "rgba(22,199,132,.45)"));
+        set("#sec-chip-coins", liveCount
+          ? liveCount.toLocaleString() + " / " + totalMapped.toLocaleString() + " coins live"
+          : totalMapped ? totalMapped.toLocaleString() + " coins mapped" : "— coins");
+        set("#sec-chip-updated", S.lastUpdate ? "Updated " + timeSec(S.lastUpdate) : "Updated —");
+        const meta = bar.querySelector("#sec-meta");
+        if (meta) meta.textContent = S.scanning
+          ? (S.progressTotal
+              ? "Scanning rolling 1H/4H · " + S.progressDone + " / " + S.progressTotal + " coins"
+              : "Fetching tickers…")
+          : (S.weighting === "median" ? "Median member change"
+              : S.capsState === "live" ? "Cap-weighted · live market caps, 20% cap"
+              : S.capsState === "loading" ? "Cap-weighted · loading market caps…"
+              : "Cap-weighted · relative weights, 20% cap");
+        const prog = bar.querySelector("#sec-prog");
+        if (prog) {
+          prog.style.visibility = S.scanning ? "visible" : "hidden";
+          const fill = prog.querySelector("i");
+          if (fill) fill.style.width = (S.progressTotal
+            ? Math.round(S.progressDone / S.progressTotal * 100) : 4) + "%";
+        }
+        updateNextChip();
+      }
+      function updateNextChip() {
+        const n = bar.querySelector("#sec-chip-next");
+        if (!n) return;
+        n.textContent = S.scanning ? "scanning…"
+          : S.nextRefreshAt
+            ? "next refresh " + Math.max(0, Math.ceil((S.nextRefreshAt - Date.now()) / 1000)) + "s"
+            : "auto-refresh 60s";
+      }
+
+      /* Aggregation — identical maths to v4. */
+      function buildRows() {
+        const names = (window.FFT_SECTORS || []).map(s => s.name);
+        const order = names.length ? names : Array.from(memberData.keys());
+        rowsData = order.map(name => {
+          const members = memberData.get(name) || [];
           const agg = key => {
             const vals = members.map(m => m[key]).filter(isFinite);
-            const med = ind.median(vals);
-            const cw = capWeighted(members, key, m => m.mcap || m.w, 0.20);
-            return { med, cw };
+            return { med: ind.median(vals),
+              cw: capWeighted(members, key, m => m.mcap || m.w, 0.20) };
           };
           const h1 = agg("h1"), h4 = agg("h4"), h24 = agg("h24");
-          return { name: sec.name, members: members.length,
-            breadth: members.length ? members.filter(m => m.h24 > 0).length / members.length * 100 : null,
-            h1m: h1.med, h1c: h1.cw, h4m: h4.med, h4c: h4.cw, h24m: h24.med, h24c: h24.cw,
+          return { name, members: members.length,
+            breadth: members.length
+              ? members.filter(m => m.h24 > 0).length / members.length * 100 : null,
+            h1m: h1.med, h1c: h1.cw, h4m: h4.med, h4c: h4.cw,
+            h24m: h24.med, h24c: h24.cw,
             top: members.slice().sort((a, b) => (b.h24 || -1e9) - (a.h24 || -1e9))[0] || null };
-        }); /* all 25 sectors always listed; empty ones show — (demo/blocked) */
-        S.lastUpdate = Date.now();
-        renderTable();
+        }); /* all sectors always listed; empty ones show — (demo/blocked) */
       }
-      function val(r, key) { return S.weighting === "median" ? r[key + "m"] : r[key + "c"]; }
-      function renderTable() {
+      const val = (r, key) => S.weighting === "median" ? r[key + "m"] : r[key + "c"];
+
+      function renderData() {
         if (!rowsData.length) return;
         const populated = rowsData.filter(r => r.members > 0);
-        const ranked = key => populated.slice().sort((a, b) => (val(b, key) ?? -1e9) - (val(a, key) ?? -1e9));
+        const ranked = key => populated.slice()
+          .sort((a, b) => (val(b, key) ?? -1e9) - (val(a, key) ?? -1e9));
         const rankOf = (list, name) => list.findIndex(r => r.name === name) + 1;
         const byH1 = ranked("h1"), byH24 = ranked("h24");
         rowsData.forEach(r => {
           r.h1 = val(r, "h1"); r.h4 = val(r, "h4"); r.h24 = val(r, "h24");
+          r.flow = r.h1;
           r.rankH1 = rankOf(byH1, r.name); r.rankH24 = rankOf(byH24, r.name);
           r.rotation = r.rankH24 - r.rankH1;
         });
         const leading = byH24.slice(0, 3);
-        const rotatingIn = populated.filter(r => r.rotation >= 3).sort((a, b) => b.rotation - a.rotation).slice(0, 4);
-        const rotatingOut = populated.filter(r => r.rotation <= -3).sort((a, b) => a.rotation - b.rotation).slice(0, 4);
-        const strip = (title, list, fmtFn) => `<div class="panel" style="flex:1 1 240px;padding:14px">
-          <h3 style="font-size:14px;margin-bottom:8px">${title}</h3>
-          ${list.length ? list.map(r => `<p class="small" style="margin:4px 0"><b>${esc(r.name)}</b>
-            <span class="${cls(r.h1)}">1H ${pct(r.h1)}</span> · <span class="${cls(r.h24)}">24H ${pct(r.h24)}</span>
-            ${fmtFn ? `<span class="muted">${fmtFn(r)}</span>` : ""}</p>`).join("")
-            : `<p class="small muted">None right now.</p>`}</div>`;
-        const sorted = sortRows(rowsData, S.sort);
-        const maxAbs = Math.max.apply(null, rowsData.map(r => Math.abs(r.h1 || 0)).concat([0.01]));
+        const rotatingIn = populated.filter(r => r.rotation >= 3)
+          .sort((a, b) => b.rotation - a.rotation).slice(0, 4);
+        const rotatingOut = populated.filter(r => r.rotation <= -3)
+          .sort((a, b) => a.rotation - b.rotation).slice(0, 4);
+
+        const demoBox = out.querySelector("#sec-demo");
+        if (demoBox) demoBox.innerHTML = S.demoShown
+          ? `<div class="banner show" style="margin:0 0 8px;padding:8px 12px">Live exchange data is unreachable from this browser right now (network, CORS or regional block), so you are seeing clearly-labeled <b>demo data</b>${S.showingCache ? " (cached snapshot, updating…)" : ""} — one coherent simulated market, same price in every tool. The tool logic is identical.</div>`
+          : "";
+
+        const pill = (r, inner) => `<button type="button" data-pill="${esc(r.name)}"
+          title="Show ${esc(r.name)} coins" style="display:inline-flex;gap:5px;align-items:center;
+          padding:2px 8px;border:1px solid var(--line2,#2a303c);border-radius:99px;background:none;
+          color:var(--text,#f4f1ea);font-size:11.5px;font-family:var(--font-mono,monospace);
+          cursor:pointer;white-space:nowrap"><b style="font-family:var(--font-ui,sans-serif)">${esc(r.name)}</b>${inner}</button>`;
+        const stripGroup = (title, list, inner) =>
+          `<span style="display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center">
+            <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;
+              letter-spacing:.07em;color:var(--faint,#7c8594)">${title}</span>
+            ${list.length ? list.map(r => pill(r, inner(r))).join("")
+              : `<span class="small muted">—</span>`}</span>`;
+        const strips = out.querySelector("#sec-strips");
+        if (strips) strips.innerHTML =
+          `<div style="display:flex;flex-wrap:wrap;gap:5px 16px;margin:0 0 6px">
+            ${stripGroup("Leading", leading,
+              r => `<span class="${cls(r.h24)}">24H ${pct(r.h24)}</span>`)}
+            ${stripGroup("Rotating in", rotatingIn,
+              r => `<span class="pos">▲${r.rotation}</span><span class="${cls(r.h1)}">1H ${pct(r.h1)}</span>`)}
+            ${stripGroup("Rotating out", rotatingOut,
+              r => `<span class="neg">▼${Math.abs(r.rotation)}</span><span class="${cls(r.h1)}">1H ${pct(r.h1)}</span>`)}
+          </div>`;
+
+        const majorsBox = out.querySelector("#sec-majors");
+        if (majorsBox) majorsBox.innerHTML = majors.length
+          ? `<div style="display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin:0 0 7px">
+              <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;
+                letter-spacing:.07em;color:var(--faint,#7c8594)">Majors 24H</span>
+              ${majors.map(m => `<span style="${chip}"><b style="color:var(--text,#f4f1ea)">${esc(m.base)}</b>
+                $${fmt(m.price)} <span class="${cls(m.h24)}">${pct(m.h24)}</span></span>`).join("")}
+            </div>` : "";
+
+        let shown = rowsData;
+        if (S.filter === "in") shown = rowsData.filter(r => r.rotation >= 3);
+        else if (S.filter === "out") shown = rowsData.filter(r => r.rotation <= -3);
+        else if (S.filter === "green") shown = rowsData.filter(r => r.breadth !== null && r.breadth >= 50);
+        else if (S.filter === "red") shown = rowsData.filter(r => r.breadth !== null && r.breadth < 50);
+        const sorted = sortRows(shown, S.sort);
+        const maxAbs = Math.max.apply(null,
+          rowsData.map(r => Math.abs(r.h1 || 0)).concat([0.01]));
+        const td = "padding:5px 8px;font-size:12.5px";
+        const th = "padding:5px 8px";
         const cols = [
-          { key: "name", label: "Sector" }, { key: "h1", label: "1H" }, { key: "h1bar", label: "1H strength" },
-          { key: "h4", label: "4H" }, { key: "h24", label: "24H" }, { key: "breadth", label: "Breadth 24H" },
-          { key: "members", label: "Coins live" }, { key: "top", label: "Top coin 24H" }];
-        out.innerHTML = demoNote() + `
-        <div class="kpis">
-          ${kpi("Leading sector (24H)", esc(leading[0] ? leading[0].name : "—"), pct(leading[0] && leading[0].h24))}
-          ${kpi("Strongest 1H", esc(byH1[0] ? byH1[0].name : "—"), pct(byH1[0] && byH1[0].h1))}
-          ${kpi("Coins mapped", totalMapped.toLocaleString(), liveCount.toLocaleString() + " live on " + esc(S.market))}
-          ${kpi("Method", S.weighting === "median" ? "Median" : "Cap-weighted",
-            S.weighting === "median" ? "median member change" : caps ? "live market caps, 20% cap" : "relative weights, 20% cap")}
-        </div>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">
-          ${strip("Leading today", leading)}
-          ${strip("Rotating in (1H rank ≫ 24H rank)", rotatingIn, r => "▲" + r.rotation + " places")}
-          ${strip("Rotating out", rotatingOut, r => "▼" + Math.abs(r.rotation) + " places")}
-        </div>
-        <div class="tablewrap"><table><thead><tr>${sortableHead(cols, S.sort)}</tr></thead><tbody>
-        ${sorted.map(r => `
+          { key: "name", label: "Sector" }, { key: "h1", label: "Flow 1H" },
+          { key: "h1", label: "1H" }, { key: "h4", label: "4H" },
+          { key: "h24", label: "24H" }, { key: "breadth", label: "Breadth" },
+          { key: "members", label: "Coins" }, { key: "top", label: "Top coin 24H" }];
+        const headHtml = `<th style="${th}">#</th>` + cols.map(c =>
+          `<th data-sort="${esc(c.key)}" title="Sort" style="${th};cursor:pointer;text-align:${c.key === "name" ? "left" : "right"}">${c.label}${S.sort.key === c.key ? (S.sort.dir > 0 ? " ↑" : " ↓") : ""}</th>`).join("");
+        const memberRows = name => {
+          const members = (memberData.get(name) || []).slice()
+            .sort((a, b) => (b.h24 ?? -1e9) - (a.h24 ?? -1e9));
+          return `<div style="font-size:12.5px;margin:2px 0 6px"><b>${esc(name)}</b>
+              <span class="muted">— ${members.length} coins</span></div>
+            <div class="tablewrap"><table><thead><tr>
+              ${["Coin", "Price", "1H", "4H", "24H", caps ? "Market cap" : "Rel. weight"]
+                .map(h => `<th style="${th}">${h}</th>`).join("")}
+            </tr></thead><tbody>
+            ${members.map(m => `<tr><td style="${td}"><b>${esc(m.base)}</b></td>
+              <td style="${td}">${fmt(m.price)}</td>
+              <td style="${td}" class="${cls(m.h1)}">${pct(m.h1)}</td>
+              <td style="${td}" class="${cls(m.h4)}">${pct(m.h4)}</td>
+              <td style="${td}" class="${cls(m.h24)}">${pct(m.h24)}</td>
+              <td style="${td}">${m.mcap ? usd(m.mcap) : fmt(m.w, 2)}</td></tr>`).join("")}
+            </tbody></table></div>`;
+        };
+        const tableBox = out.querySelector("#sec-table");
+        if (tableBox) tableBox.innerHTML = `
+        <div class="tablewrap"><table><thead><tr>${headHtml}</tr></thead><tbody>
+        ${sorted.length ? sorted.map((r, i) => `
           <tr data-sector="${esc(r.name)}" style="cursor:pointer" title="Click for member coins">
-            <td><b>${esc(r.name)}</b> <span class="muted small">#${r.rankH1} 1H</span></td>
-            <td class="${cls(r.h1)}"><b>${pct(r.h1)}</b></td>
-            <td><div class="meter"><i style="width:${Math.min(100, Math.abs(r.h1 || 0) / maxAbs * 100)}%;background:${(r.h1 || 0) >= 0 ? GREEN : RED}"></i></div></td>
-            <td class="${cls(r.h4)}">${pct(r.h4)}</td>
-            <td class="${cls(r.h24)}">${pct(r.h24)}</td>
-            <td>${r.breadth === null ? "—" : r.breadth.toFixed(0) + "% green"}</td>
-            <td>${r.members}</td>
-            <td>${r.top ? esc(r.top.base) + " " + pct(r.top.h24) : "—"}</td></tr>
-          ${S.expanded === r.name ? `<tr><td colspan="8" style="white-space:normal">
-            <div id="sec-members"></div></td></tr>` : ""}`).join("")}
-        </tbody></table></div>
-        ${S.market === "bybit-perps" ? note("Bybit perps selected: the data layer reads Binance USDT-M with automatic Bybit fallback when Binance is unreachable; per-venue pinning is not exposed by the public API layer.") : ""}
-        ${note("Exact rolling change versus the price 1H / 4H / 24H ago (1m candles for 1H/4H). " +
-          (caps ? "Cap-weighting uses live market caps." : "Market-cap feed unavailable — cap-weighting uses the map's relative weights.") +
-          " Auto-refreshes every 5 minutes. Click a sector for its coins.")}
-        `;
-        wireSort(out, S.sort, renderTable);
+            <td style="${td}" class="muted">${i + 1}</td>
+            <td style="${td};text-align:left"><b>${esc(r.name)}</b>
+              <span class="muted" style="font-size:11px">#${r.rankH1 || "—"} 1H${Math.abs(r.rotation) >= 3
+                ? ` · <span class="${r.rotation > 0 ? "pos" : "neg"}">${r.rotation > 0 ? "▲" : "▼"}${Math.abs(r.rotation)}</span>` : ""}</span></td>
+            <td style="${td}"><div class="meter" style="min-width:52px;width:64px;height:6px">
+              <i style="width:${Math.min(100, Math.abs(r.h1 || 0) / maxAbs * 100)}%;
+                background:${(r.h1 || 0) >= 0 ? GREEN : RED}"></i></div></td>
+            <td style="${td}" class="${cls(r.h1)}"><b>${pct(r.h1)}</b></td>
+            <td style="${td}" class="${cls(r.h4)}">${pct(r.h4)}</td>
+            <td style="${td}" class="${cls(r.h24)}">${pct(r.h24)}</td>
+            <td style="${td}" class="${r.breadth === null ? "" : r.breadth >= 50 ? "pos" : "neg"}"
+              title="Share of member coins green on 24H">${r.breadth === null ? "—" : r.breadth.toFixed(0) + "%"}</td>
+            <td style="${td}">${r.members}</td>
+            <td style="${td}">${r.top ? esc(r.top.base) +
+              ` <span class="${cls(r.top.h24)}">${pct(r.top.h24)}</span>` : "—"}</td></tr>
+          ${S.expanded === r.name ? `<tr><td colspan="9" style="white-space:normal;padding:8px">
+            ${memberRows(r.name)}</td></tr>` : ""}`).join("")
+          : `<tr><td colspan="9" style="${td};text-align:left" class="muted">No sectors match this filter right now.</td></tr>`}
+        </tbody></table></div>`;
+        wireSort(out, S.sort, () => { savePrefs(); renderData(); });
         out.querySelectorAll("[data-sector]").forEach(tr => tr.onclick = () => {
           S.expanded = S.expanded === tr.dataset.sector ? null : tr.dataset.sector;
-          renderTable();
+          savePrefs(); renderData();
         });
-        if (S.expanded) {
-          const box = out.querySelector("#sec-members");
-          const members = (memberData.get(S.expanded) || []).slice()
-            .sort((a, b) => (b.h24 ?? -1e9) - (a.h24 ?? -1e9));
-          if (box) box.innerHTML = `<h3 style="margin:6px 0 8px">${esc(S.expanded)} — ${members.length} coins</h3>` +
-            table(["Coin", "Price", "1H", "4H", "24H", caps ? "Market cap" : "Rel. weight"],
-              members.map(m => `<tr><td><b>${esc(m.base)}</b></td><td>${fmt(m.price)}</td>
-                <td class="${cls(m.h1)}">${pct(m.h1)}</td><td class="${cls(m.h4)}">${pct(m.h4)}</td>
-                <td class="${cls(m.h24)}">${pct(m.h24)}</td><td>${m.mcap ? usd(m.mcap) : fmt(m.w, 2)}</td></tr>`));
-        }
-        const meta = bar.querySelector("#sec-meta");
-        if (meta && S.lastUpdate) meta.textContent = "Updated " + tstr(S.lastUpdate) + " · next auto-refresh in 5 min";
+        out.querySelectorAll("[data-pill]").forEach(b => b.onclick = () => {
+          S.expanded = b.dataset.pill; savePrefs(); renderData();
+          const row = out.querySelector(`[data-sector="${CSS.escape(b.dataset.pill)}"]`);
+          if (row) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        });
+
+        const notes = out.querySelector("#sec-notes");
+        if (notes) notes.innerHTML =
+          (S.market === "bybit-perps"
+            ? note("Bybit perps selected: the data layer reads Binance USDT-M with automatic Bybit fallback when Binance is unreachable; per-venue pinning is not exposed by the public API layer.") : "") +
+          note("Exact rolling change versus the price 1H / 4H / 24H ago (1m candles for 1H/4H; 24H paints first, 1H/4H fill in as coins scan). " +
+            (S.capsState === "live" ? "Cap-weighting uses live market caps."
+              : S.capsState === "loading" ? "Market caps loading — cap-weighting uses relative weights until they land."
+              : "Market-cap feed unavailable — cap-weighting uses the map's relative weights.") +
+            " Auto-refreshes every 60 seconds (paused while the tab is hidden). Click a sector for its coins.");
       }
-      await update();
-      every(el, 300000, update);
+
+      function applyCaps() {
+        if (!caps) return;
+        memberData.forEach(ms => ms.forEach(m => {
+          const v = mcapOf(caps, m.sym);
+          if (v) m.mcap = v;
+        }));
+      }
+      function saveSnapshot() {
+        if (!S.lastUpdate || !memberData.size) return;
+        const members = {};
+        memberData.forEach((ms, name) => { members[name] = ms; });
+        secSaveCache({ v: 1, t: S.lastUpdate, market: S.market,
+          demo: S.demoShown, capsLive: !!caps, totalMapped, liveCount,
+          majors, members });
+      }
+      function paintCache(market) {
+        const snap = secLoadCache(market);
+        if (!snap) return false;
+        memberData = new Map(Object.entries(snap.members)
+          .map(([name, ms]) => [name, Array.isArray(ms) ? ms : []]));
+        majors = Array.isArray(snap.majors) ? snap.majors : [];
+        totalMapped = snap.totalMapped || 0;
+        liveCount = snap.liveCount || 0;
+        caps = null;
+        S.capsState = snap.capsLive ? "live" : "loading";
+        S.lastUpdate = snap.t;
+        S.showingCache = true;
+        S.demoShown = !!snap.demo;
+        S.source = snap.demo ? "demo" : null;
+        buildRows();
+        renderData();
+        updateChips();
+        return true;
+      }
+
+      let resolveFirstPaint;
+      const firstPaint = new Promise(r => { resolveFirstPaint = r; });
+      async function update(opts) {
+        opts = opts || {};
+        if (S.scanning && !opts.force) return;
+        const id = ++S.scanId;
+        const market = S.market, mkt = apiMarketOf(market);
+        const current = () => id === S.scanId && alive();
+        S.scanning = true;
+        S.progressDone = 0; S.progressTotal = 0;
+        updateChips();
+        const sectorData = window.FFT_SECTORS || [];
+        totalMapped = sectorData.reduce((a, x) => a + x.coins.length, 0);
+        /* Market caps (4 sequential CoinGecko pages) must not block
+           first paint: fetch in parallel, fold in when they land. */
+        mcaps().then(m => {
+          if (!current()) return;
+          caps = m;
+          S.capsState = m ? "live" : "unavailable";
+          applyCaps();
+          if (rowsData.length) { buildRows(); renderData(); }
+          updateChips();
+          if (!S.scanning) saveSnapshot();
+        }).catch(() => { if (current()) { S.capsState = "unavailable"; updateChips(); } });
+        let tick = [];
+        try { tick = await tickers(mkt); } catch (e) { tick = []; }
+        if (!current()) { resolveFirstPaint(); return; }
+        S.demoShown = isDemo();
+        S.showingCache = false;
+        try {
+          const src = A.sources && A.sources().allTickers24;
+          S.source = src ? src.source : (S.demoShown ? "demo" : null);
+        } catch (e) { S.source = S.demoShown ? "demo" : null; }
+        const tmap = new Map(tick.map(t => [t.symbol, t]));
+        majors = ["BTC", "ETH", "BNB", "SOL", "XRP"]
+          .filter(b => tmap.has(b + "USDT"))
+          .map(b => ({ base: b, price: tmap.get(b + "USDT").lastPrice,
+            h24: tmap.get(b + "USDT").priceChangePercent }));
+        memberData = new Map(sectorData.map(sec => [sec.name,
+          sec.coins.map(c => ({ base: c.s, sym: c.s + "USDT", w: c.w }))
+            .filter(m => tmap.has(m.sym))
+            .map(m => ({ ...m, price: tmap.get(m.sym).lastPrice,
+              h24: tmap.get(m.sym).priceChangePercent,
+              h1: null, h4: null, mcap: mcapOf(caps, m.sym) }))]));
+        liveCount = Array.from(memberData.values())
+          .reduce((a, ms) => a + ms.length, 0);
+        buildRows();
+        renderData(); /* 24H table paints now; 1H/4H fill in below */
+        updateChips();
+        resolveFirstPaint();
+        /* Exact rolling 1H/4H: one 1m series per coin. Concurrency
+           12 -> 24 (HTTP/2 multiplexing; ~2 weight/coin stays well
+           inside Binance IP limits at a 60s cadence). */
+        const bySym = new Map();
+        memberData.forEach(ms => ms.forEach(m => bySym.set(m.sym, m)));
+        const mapped = Array.from(bySym.keys());
+        S.progressTotal = mapped.length;
+        updateChips();
+        let lastPaint = 0;
+        await scan(mapped, async sym => {
+          if (!current()) return; /* unmounted / superseded: stop fetching */
+          const { k } = await rollingSeries(sym, mkt, 4);
+          if (id !== S.scanId) return;
+          const m = bySym.get(sym);
+          if (m) { m.h1 = rollingFromSeries(k, 1); m.h4 = rollingFromSeries(k, 4); }
+        }, { concurrency: 24, onProgress: (d, t) => {
+          if (id !== S.scanId) return;
+          S.progressDone = d;
+          updateChips();
+          const now = Date.now();
+          if (d < t && now - lastPaint > 450) {
+            lastPaint = now;
+            buildRows(); renderData(); /* progressive 1H/4H fill */
+          }
+        } });
+        if (!current()) return;
+        buildRows();
+        S.scanning = false;
+        S.demoShown = isDemo();
+        S.lastUpdate = Date.now();
+        S.nextRefreshAt = S.lastUpdate + 60000;
+        renderData();
+        updateChips();
+        saveSnapshot();
+      }
+
+      wireSeg(bar, "sec-market", v => {
+        S.market = v; savePrefs();
+        S.nextRefreshAt = 0;
+        if (!paintCache(v)) {
+          rowsData = []; memberData = new Map(); majors = []; liveCount = 0;
+          S.lastUpdate = null; S.showingCache = false;
+          out.querySelector("#sec-strips").innerHTML = "";
+          out.querySelector("#sec-majors").innerHTML = "";
+          out.querySelector("#sec-table").innerHTML =
+            `<div class="loading" style="padding:16px">Scanning ${sectorCount} sectors…</div>`;
+          updateChips();
+        }
+        update({ force: true });
+      });
+      wireSeg(bar, "sec-weight", v => { S.weighting = v; savePrefs(); renderData(); updateChips(); });
+      if (filterSel) filterSel.onchange = () => {
+        S.filter = filterSel.value; savePrefs(); renderData();
+      };
+      bar.querySelector("#sec-refresh").onclick = () => { cache.clear(); update({ force: true }); };
+
+      paintCache(S.market); /* instant revisit paint, labeled cached */
+      updateChips();
+      const running = update();
+      /* 1s ticker drives the countdown + 60s auto-refresh. every()
+         skips hidden tabs and self-clears when unmounted; mount()
+         clears it on remount — no leaked timers. */
+      every(el, 1000, () => {
+        updateNextChip();
+        if (!S.scanning && S.nextRefreshAt && Date.now() >= S.nextRefreshAt) update();
+      });
+      await Promise.race([firstPaint, running]);
     }
   };
 

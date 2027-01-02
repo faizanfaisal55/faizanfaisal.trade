@@ -8,7 +8,7 @@ window.FFT_CONFIG = {
   name: "Faizan Faisal Trades",
   shortName: "FFT",
   domain: "faizanfaisal.trade",
-  version: "4.0",
+  version: "4.1",
   tagline: "Order flow, levels and screeners in one browser terminal.",
   referralCode: "FFT",                  // placeholder referral code
   partnerName: "BingX",                 // placeholder partner — set real partner here

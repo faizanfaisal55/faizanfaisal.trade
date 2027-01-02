@@ -219,8 +219,8 @@
     }
   ];
 
-  function fetchVenue(def, parts) {
-    return fetchJson(def.url(parts), TIMEOUT_MS)
+  function fetchVenue(def, parts, timeoutMs) {
+    return fetchJson(def.url(parts), timeoutMs || TIMEOUT_MS)
       .then(function (data) {
         var raw = def.parse(data);
         return venueResult(def.venue, raw.bids, raw.asks);
@@ -252,26 +252,82 @@
 
   /* ---------- 1. aggregated depth ---------- */
 
-  /* aggregatedDepth(symbol, opts{rangePct, levels})
+  /* Last-good book per (symbol, venue) — v4.1 stabilization. The
+     venue set is fixed (VENUES above); when a venue times out or
+     errors on one poll, its last-good book (if younger than
+     opts.maxStaleMs, default 45s) is merged in its place and labeled
+     stale, so bid/ask totals and imbalance do not swing just because
+     a different subset of venues answered this poll. A stale book
+     whose mid has drifted >0.04% from the fresh median mid is still
+     excluded as an outlier (see below) rather than merged blindly. */
+  var lastGoodBooks = new Map(); /* "BTCUSDT|Gate" -> {book, at} */
+  var AGG_TIMEOUT_MS = 4000;     /* per-venue, aggregatedDepth only */
+  var AGG_MAX_STALE_MS = 45000;
+
+  function cloneBook(v) {
+    return {
+      venue: v.venue, ok: v.ok, error: v.error, mid: v.mid,
+      bids: v.bids.map(function (l) { return [l[0], l[1]]; }),
+      asks: v.asks.map(function (l) { return [l[0], l[1]]; }),
+      bestBid: v.bestBid, bestAsk: v.bestAsk, spread: v.spread
+    };
+  }
+  function clearLastGood() { lastGoodBooks.clear(); }
+
+  /* aggregatedDepth(symbol, opts{rangePct, levels, timeoutMs,
+     maxStaleMs, freshOnly})
      rangePct (e.g. 0.0025 = +/-0.25%, up to 0.10 = +/-10%) widens the
      price bins so `levels` rows span that range around mid; default
-     bins are 1bp. Empty-book contract: when no venue answers, bids/
-     asks are [], bestBid/bestAsk/mid/spread are null (never 0), and
-     `empty:true` + per-venue errors let the UI show an honest empty
-     state instead of a fake ladder. */
+     bins are 1bp. Per-venue timeout default 4000ms. Venues that fail
+     this poll contribute their last-good book (age <= maxStaleMs,
+     default 45s; opts.freshOnly disables this) labeled stale.
+     Result adds (v4.1, backward compatible): includedVenues /
+     freshVenues / staleVenues (names actually merged / fresh /
+     last-good), venuesFresh / venuesStale counts, bidPct/askPct
+     (0-100), stale (any stale merged), allStale, ts. Per-venue
+     entries gain stale/ageMs/fresh fields; a stale-included entry has
+     ok:true, stale:true and error = this poll's failure message.
+     Empty-book contract: when no venue answers and no last-good book
+     is young enough, bids/asks are [], bestBid/bestAsk/mid/spread are
+     null (never 0), and `empty:true` + per-venue errors let the UI
+     show an honest empty state instead of a fake ladder. */
   async function aggregatedDepth(symbol, opts) {
     opts = opts || {};
     var parts = parseSymbol(symbol);
     var levels = opts.levels > 0 ? Math.floor(opts.levels) : LEVELS;
+    var timeoutMs = opts.timeoutMs > 0 ? opts.timeoutMs : AGG_TIMEOUT_MS;
+    var maxStaleMs = opts.maxStaleMs != null ? opts.maxStaleMs : AGG_MAX_STALE_MS;
     try {
       var settled = await Promise.allSettled(VENUES.map(function (def) {
-        return fetchVenue(def, parts);
+        return fetchVenue(def, parts, timeoutMs);
       }));
+      var now = Date.now();
       var venues = settled.map(function (result, i) {
-        return result.status === "fulfilled" ? result.value : failedVenue(VENUES[i].venue, result.reason);
+        var v = result.status === "fulfilled" ? result.value
+          : failedVenue(VENUES[i].venue, result.reason);
+        var key = parts.symbol + "|" + v.venue;
+        if (v.ok) {
+          lastGoodBooks.set(key, { book: cloneBook(v), at: now });
+          v.stale = false; v.fresh = true; v.ageMs = 0;
+          return v;
+        }
+        var last = opts.freshOnly ? null : lastGoodBooks.get(key);
+        if (last && now - last.at <= maxStaleMs) {
+          var staleBook = cloneBook(last.book);
+          staleBook.ok = true;
+          staleBook.stale = true; staleBook.fresh = false;
+          staleBook.ageMs = now - last.at;
+          staleBook.error = v.error; /* why this poll failed */
+          return staleBook;
+        }
+        v.stale = false; v.fresh = false; v.ageMs = null;
+        return v;
       });
       var okVenues = venues.filter(function (v) { return v.ok; });
-      var mids = okVenues
+      /* Median mid from fresh venues when any answered, so stale
+         books are judged against current prices, not their own. */
+      var freshVenues = okVenues.filter(function (v) { return v.fresh; });
+      var mids = (freshVenues.length ? freshVenues : okVenues)
         .map(function (v) { return v.mid; })
         .filter(function (m) { return isFinite(m) && m > 0; })
         .sort(function (a, b) { return a - b; });
@@ -320,13 +376,22 @@
         : (asks.length ? asks[0][0] : null);
       var bidVol = bids.reduce(function (a, l) { return a + l[1]; }, 0);
       var askVol = asks.reduce(function (a, l) { return a + l[1]; }, 0);
+      var includedStale = binVenues.filter(function (v) { return v.stale; });
+      var includedFresh = binVenues.filter(function (v) { return v.fresh; });
       return {
         symbol: parts.symbol,
         mid: mid,
         binWidth: binWidth,
         venues: venues,
         venuesLive: binVenues.length,
+        venuesFresh: includedFresh.length,
+        venuesStale: includedStale.length,
         venuesTotal: venues.length,
+        includedVenues: binVenues.map(function (v) { return v.venue; }),
+        freshVenues: includedFresh.map(function (v) { return v.venue; }),
+        staleVenues: includedStale.map(function (v) { return v.venue; }),
+        stale: includedStale.length > 0,
+        allStale: binVenues.length > 0 && includedFresh.length === 0,
         bids: bids,
         asks: asks,
         bestBid: bestBid,
@@ -337,9 +402,12 @@
         bidVol: clean(bidVol),
         askVol: clean(askVol),
         imbalance: bidVol + askVol > 0 ? bidVol / (bidVol + askVol) : null,
+        bidPct: bidVol + askVol > 0 ? bidVol / (bidVol + askVol) * 100 : null,
+        askPct: bidVol + askVol > 0 ? askVol / (bidVol + askVol) * 100 : null,
         empty: !bids.length && !asks.length,
         source: binVenues.length ? "live" : "unavailable",
-        updatedAt: Date.now()
+        updatedAt: now,
+        ts: now
       };
     } catch (err) {
       return {
@@ -348,7 +416,14 @@
         binWidth: null,
         venues: VENUES.map(function (def) { return failedVenue(def.venue, err); }),
         venuesLive: 0,
+        venuesFresh: 0,
+        venuesStale: 0,
         venuesTotal: VENUES.length,
+        includedVenues: [],
+        freshVenues: [],
+        staleVenues: [],
+        stale: false,
+        allStale: false,
         bids: [],
         asks: [],
         bestBid: null,
@@ -358,9 +433,12 @@
         bidVol: 0,
         askVol: 0,
         imbalance: null,
+        bidPct: null,
+        askPct: null,
         empty: true,
         source: "unavailable",
-        updatedAt: Date.now()
+        updatedAt: Date.now(),
+        ts: Date.now()
       };
     }
   }
@@ -621,12 +699,15 @@
     aggregateWhales: whaleBubbles,
     liquidations: liquidations,
     lastWhaleVenue: lastWhaleVenue,
+    clearLastGood: clearLastGood,
     venueNames: VENUES.map(function (v) { return v.venue; }),
     _internals: {
       parseSymbol: parseSymbol,
       normalizeLevels: normalizeLevels,
       binLevels: binLevels,
-      normalizeWhales: normalizeWhales
+      normalizeWhales: normalizeWhales,
+      clearLastGood: clearLastGood,
+      lastGoodCount: function () { return lastGoodBooks.size; }
     }
   };
 

@@ -32,5 +32,31 @@ ok("cap-weighted ignores null values",
 ok("median even count", near(I.median([1, 2, 3, 100]), 2.5));
 ok("median ignores nulls", near(I.median([null, 1, 3]), 2));
 
+// v4.1 compact-terminal guards (static: tools.js is a browser IIFE).
+// The sector region must stay compact, progressive, cached and on a
+// 60s refresh; aggregation maths above is unchanged.
+const fs = require("fs");
+const toolsSrc = fs.readFileSync(__dirname + "/../assets/tools.js", "utf8");
+const secRegion = toolsSrc.slice(toolsSrc.indexOf("5. SECTOR SCREENER"),
+  toolsSrc.indexOf("6. RSI SCREENER"));
+ok("sector: no big KPI cards above table", !secRegion.includes('class="kpis"'));
+ok("sector: 60s auto-refresh", secRegion.includes("S.lastUpdate + 60000") &&
+  secRegion.includes('["60s", "Auto-refresh"]') &&
+  !secRegion.includes("300000"));
+ok("sector: cached snapshot paint (localStorage)",
+  secRegion.includes("fft_sector_screener_v1_") &&
+  secRegion.includes("paintCache(S.market)"));
+ok("sector: progressive 24H-first paint + scan concurrency 24",
+  secRegion.includes("concurrency: 24") &&
+  secRegion.indexOf("renderData(); /* 24H table paints now") <
+    secRegion.indexOf("await scan(mapped"));
+ok("sector: majors + rotation strips present",
+  secRegion.includes('"BTC", "ETH", "BNB", "SOL", "XRP"') &&
+  secRegion.includes("Rotating in") && secRegion.includes("Rotating out"));
+ok("sector: demo fallback stays labeled",
+  secRegion.includes("● DEMO") && secRegion.includes("demo data</b>"));
+ok("sector: refresh timer uses every() teardown",
+  secRegion.includes("every(el, 1000,"));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

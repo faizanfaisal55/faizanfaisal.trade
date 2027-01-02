@@ -1,6 +1,6 @@
 # Faizan Faisal Trades (FFT) — Crypto Order Flow Terminal
 
-**v4.0** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
+**v4.1** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
 Live preview: https://faizanfaisal55.github.io/faizanfaisal.trade/
 
 A static, no-build-step website: a homepage plus 17 in-browser crypto
@@ -43,7 +43,7 @@ use it).
 index.html            Page shell, meta/canonical (faizanfaisal.trade), unlock modal
 assets/config.js      ONE place to rebrand: name, short name, domain, referral
                       code, partner name/link, symbols, 14 timeframes
-assets/styles.css     v4 design system / tokens (Space Grotesk / Inter /
+assets/styles.css     v4.1 design system / tokens (Archivo / Inter /
                       JetBrains Mono, green=buying / purple=selling), responsive
 assets/charts.js      HiDPI chart engine: candles, footprint, profiles, depth,
                       crosshair, nice-tick axes, resize handling
@@ -56,8 +56,8 @@ assets/exchanges.js   Aggregated depth (7 venues), whale prints, liquidation WS
 assets/tools.js       The 17 tools (renderers + original guide/FAQ per tool)
 assets/app.js         Hash router (#/ home, #/tool/<id>), homepage, auth/unlock,
                       shell symbol search + 14-TF timeframe controls
-tests/                Node test suites (195 tests, see below)
-docs/parity-checklist.md   v4 parity vs reference: 112/138 ticked, gaps annotated
+tests/                Node test suites (195 + 85 data-layer tests, see below)
+docs/parity-checklist.md   parity vs reference: 112/138 at v4, v4.1 fixes noted, gaps annotated
 docs/accuracy-report.md    Measured accuracy results + reference cross-check
 docs/reference-capture.md  Reference-site capture the parity work was based on
 tools/screenshot.mjs  Headless-Chrome visual QA (see docs/screenshot-howto.md)
