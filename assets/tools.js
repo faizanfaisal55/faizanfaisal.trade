@@ -379,7 +379,8 @@
       const t = NEW_API && A.ticker24.length > 1 ? await A.ticker24(symbol, market || "spot")
         : await A.ticker24(symbol);
       return { symbol, lastPrice: +t.lastPrice, priceChangePercent: +t.priceChangePercent,
-        quoteVolume: +t.quoteVolume || 0 };
+        quoteVolume: +t.quoteVolume || 0,
+        highPrice: +t.highPrice, lowPrice: +t.lowPrice };
     } catch (e) { return null; }
   }
   async function universe(market) {
@@ -501,22 +502,71 @@
     if (el.__fftCleanup) { try { el.__fftCleanup(); } catch (e) {} el.__fftCleanup = null; }
   }
   function every(el, ms, fn) {
+    let busy = false; /* overlap guard: a slow refresh never races itself */
     const t = setInterval(() => {
       if (!document.body.contains(el)) { clearInterval(t); return; }
-      if (document.hidden) return;
-      fn();
+      if (document.hidden || busy) return;
+      busy = true;
+      Promise.resolve().then(fn).catch(() => {}).finally(() => { busy = false; });
     }, ms);
     (el.__fftTimers = el.__fftTimers || []).push(t);
     return t;
   }
-  /* Mount: toolbar + output region + stale-render token. */
+  /* Mount: toolbar + output region + stale-render token. On remount
+     (shell Refresh / symbol change) the previous output is kept on
+     screen under a progress bar instead of blanking to a spinner;
+     first mount shows skeletons sized like the real content. */
   function mount(el, toolbarHtml) {
     clearTimers(el);
     const token = (el.__fftToken = (el.__fftToken || 0) + 1);
-    el.innerHTML = `<div class="tool-bar" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px">${toolbarHtml || ""}</div><div class="tool-out"><div class="loading">Loading…</div></div>`;
+    const prevOut = el.querySelector(".tool-out");
+    const keep = prevOut && !prevOut.querySelector(".skel-stack,.loading") &&
+      prevOut.innerText.trim().length > 40 ? prevOut.innerHTML : null;
+    el.innerHTML = `<div class="tool-bar">${toolbarHtml || ""}</div><div class="tool-out">${
+      keep || `<div class="skel-stack" aria-label="Loading tool">
+        <div class="skel" style="height:54px"></div>
+        <div class="skel" style="height:320px"></div>
+        <div class="skel" style="height:120px"></div></div>`}</div>`;
     const out = el.querySelector(".tool-out");
+    if (keep) out.setAttribute("aria-busy", "true");
     return { out, bar: el.querySelector(".tool-bar"),
       alive: () => el.__fftToken === token && document.body.contains(el) };
+  }
+  /* Refresh state without blanking: if real content is on screen, keep
+     it and show the progress bar (aria-busy); only a first load gets
+     skeletons. Optional progress meter is preserved/added for scans. */
+  function setLoading(out, msg, progId) {
+    const hasContent = out && !out.querySelector(".skel-stack") &&
+      out.innerText.trim().length > 40;
+    if (hasContent) {
+      out.setAttribute("aria-busy", "true");
+      if (progId && !out.querySelector("#" + progId))
+        out.insertAdjacentHTML("afterbegin", progressHtml(progId));
+      return;
+    }
+    out.innerHTML = `<div class="skel-stack" aria-label="${esc(msg || "Loading")}">
+        <div class="skel" style="height:54px"></div>
+        <div class="skel" style="height:320px"></div>
+        <div class="skel" style="height:120px"></div></div>` +
+      (progId ? progressHtml(progId) : "");
+  }
+  function clearLoading(out) { if (out) out.removeAttribute("aria-busy"); }
+  /* When fresh content replaces the kept output, drop the busy bar. */
+  if (typeof MutationObserver !== "undefined") {
+    const mo = new MutationObserver(muts => {
+      muts.forEach(mu => {
+        const out = mu.target;
+        if (mu.removedNodes.length && out.classList &&
+            out.classList.contains("tool-out") &&
+            out.getAttribute("aria-busy") === "true" &&
+            !out.querySelector(".skel-stack"))
+          out.removeAttribute("aria-busy");
+      });
+    });
+    const startObs = () => { if (document.body) mo.observe(document.body,
+      { childList: true, subtree: true }); };
+    if (document.body) startObs();
+    else document.addEventListener("DOMContentLoaded", startObs);
   }
   const ctlLabel = t => `<label class="small muted" style="text-transform:uppercase;letter-spacing:.08em;font-weight:700">${t}</label>`;
   function selectHtml(id, options, value) {
@@ -850,7 +900,7 @@
       bar.querySelector("#of-refresh").onclick = () => { cache.clear(); update(); };
 
       async function update() {
-        out.innerHTML = `<div class="loading">Loading aggregated order flow…</div>`;
+        setLoading(out, `Loading aggregated order flow…`);
         const mkt = S.market === "agg" ? "futures" : S.market;
         const [k, kSpot, agg, tick, vwaps] = await Promise.all([
           K(S.symbol, S.tf, 220, mkt),
@@ -1474,7 +1524,7 @@
       }
       async function update(refetch) {
         if (refetch === undefined) refetch = true;
-        out.innerHTML = `<div class="loading">Building footprint…</div>`;
+        setLoading(out, `Building footprint…`);
         const panes = S.panes.slice(0, S.layout);
         const datas = await Promise.all(panes.map(p =>
           footprintData(p.symbol, p.tf, S.market, maxCandlesFor(p.tf))));
@@ -1780,7 +1830,7 @@
       wireSeg(bar, "vp-rows", v => { S.rows = +v; update(); });
       wireSeg(bar, "vp-market", v => { S.market = v; update(); });
       async function update() {
-        out.innerHTML = `<div class="loading">Building ${esc(S.period)} profile from ${VP_SRC_TF[S.period]} candles…</div>`;
+        setLoading(out, `Building ${esc(S.period)} profile from ${VP_SRC_TF[S.period]} candles…`);
         const { start, prevStart, end } = vpPeriodRange(S.period);
         const srcTf = VP_SRC_TF[S.period];
         const bars = Math.min(2600, Math.ceil((end - prevStart) / TF_MS[srcTf]) + 6);
@@ -1899,7 +1949,7 @@
       wireSeg(bar, "tpo-sessions", v => { S.sessions = +v; update(); });
       wireSeg(bar, "tpo-market", v => { S.market = v; update(); });
       async function update() {
-        out.innerHTML = `<div class="loading">Building letter profile…</div>`;
+        setLoading(out, `Building letter profile…`);
         const now = Date.now();
         const curStart = sessionStartFor(S.clock, now);
         const daysNeeded = Math.max(S.sessions + 2, 22);
@@ -2193,7 +2243,7 @@
       if (filterSel) filterSel.style.cssText = "padding:5px 8px;font-size:12.5px;border-radius:8px";
       out.innerHTML = `<div id="sec-demo"></div><div id="sec-strips"></div>
         <div id="sec-majors"></div>
-        <div id="sec-table"><div class="loading" style="padding:16px">Scanning ${sectorCount} sectors…</div></div>
+        <div id="sec-table"><div class="skel-stack" aria-label="Scanning sectors"><div class="skel" style="height:44px"></div><div class="skel" style="height:260px"></div></div></div>
         <div id="sec-notes"></div>`;
 
       let rowsData = [], memberData = new Map(), majors = [], caps = null;
@@ -2274,6 +2324,7 @@
 
       function renderData() {
         if (!rowsData.length) return;
+        out.removeAttribute("aria-busy");
         const populated = rowsData.filter(r => r.members > 0);
         const ranked = key => populated.slice()
           .sort((a, b) => (val(b, key) ?? -1e9) - (val(a, key) ?? -1e9));
@@ -2534,10 +2585,8 @@
         if (!paintCache(v)) {
           rowsData = []; memberData = new Map(); majors = []; liveCount = 0;
           S.lastUpdate = null; S.showingCache = false;
-          out.querySelector("#sec-strips").innerHTML = "";
-          out.querySelector("#sec-majors").innerHTML = "";
-          out.querySelector("#sec-table").innerHTML =
-            `<div class="loading" style="padding:16px">Scanning ${sectorCount} sectors…</div>`;
+          /* keep previous market's table visible under progress bar */
+          out.setAttribute("aria-busy", "true");
           updateChips();
         }
         update({ force: true });
@@ -2625,7 +2674,7 @@
       });
       let rowsData = [], caps = null, scanned = 0;
       async function update() {
-        out.innerHTML = `<div class="loading">Scanning ${esc(S.market)} RSI (${esc(S.tf)})…</div>${progressHtml("rs-prog")}`;
+        setLoading(out, `Scanning ${esc(S.market)} RSI (${esc(S.tf)})…`, "rs-prog");
         const [tick, capMap] = await Promise.all([tickers(S.market), mcaps()]);
         if (!alive()) return;
         caps = capMap;
@@ -2750,7 +2799,7 @@
       });
       let rowsData = [], caps = null;
       async function update() {
-        out.innerHTML = `<div class="loading">Loading all USDT-M perpetuals…</div>${progressHtml("fs-prog")}`;
+        setLoading(out, `Loading all USDT-M perpetuals…`, "fs-prog");
         const [tick, meta, capMap] = await Promise.all([tickers("futures"), futuresMeta(), mcaps()]);
         if (!alive()) return;
         caps = capMap;
@@ -2861,7 +2910,7 @@
       };
       let rowsData = [];
       async function update() {
-        out.innerHTML = `<div class="loading">Scanning trends (${esc(S.tf)}, EMA ${S.emaPeriod}, 1,000 candles)…</div>${progressHtml("ts-prog")}`;
+        setLoading(out, `Scanning trends (${esc(S.tf)}, EMA ${S.emaPeriod}, 1,000 candles)…`, "ts-prog");
         const tick = await tickers(S.market);
         if (!alive()) return;
         const list = tick.filter(t => t.symbol.endsWith("USDT"))
@@ -3041,7 +3090,7 @@
       bar.querySelector("#cz-market").onchange = () => {};
       wireSeg(bar, "cz-market", v => { S.market = v; update(); });
       async function update() {
-        out.innerHTML = `<div class="loading">Mapping confluence zones…</div>`;
+        setLoading(out, `Mapping confluence zones…`);
         const [z, agg] = await Promise.all([
           buildZones(S.symbol, S.market, S.tf), aggregatedBook(S.symbol)]);
         if (!alive()) return;
@@ -3138,7 +3187,7 @@
       wireSymbolPicker(bar, symId, "futures", v => { S.symbol = v; update(); });
       wireSeg(bar, "av-market", v => { S.market = v; update(); });
       async function update() {
-        out.innerHTML = `<div class="loading">Calculating anchored VWAPs…</div>`;
+        setLoading(out, `Calculating anchored VWAPs…`);
         const periods = [["D", "Daily"], ["W", "Weekly"], ["M", "Monthly"], ["Q", "Quarterly"], ["6M", "6-month"], ["Y", "Yearly"]];
         const [vwaps, tick, k] = await Promise.all([
           anchoredVwapSet(S.symbol, S.market, periods.map(p => p[0])),
@@ -3211,7 +3260,7 @@
       wireSeg(bar, "fib-market", v => { S.market = v; update(); });
       wireSeg(bar, "fib-mult", v => { S.mult = +v; update(); });
       async function update() {
-        out.innerHTML = `<div class="loading">Finding swings on 14 timeframes…</div>${progressHtml("fib-prog")}`;
+        setLoading(out, `Finding swings on 14 timeframes…`, "fib-prog");
         const tick = await ticker(S.symbol, S.market);
         const perTf = await scan(TFS, async tf => {
           const k = await K(S.symbol, tf, 520, S.market);
@@ -3315,7 +3364,7 @@
         bar.querySelector("#cr-copied").textContent = link;
       };
       async function update() {
-        out.innerHTML = `<div class="loading">Compiling report…</div>`;
+        setLoading(out, `Compiling report…`);
         const [z, tick, meta, oi, vwaps, sig] = await Promise.all([
           buildZones(S.symbol, S.market, "4h"), ticker(S.symbol, S.market),
           futuresMeta(), openInterest(S.symbol),
@@ -3439,14 +3488,20 @@
       wireSymbolPicker(bar, symId, "futures", v => { S.symbol = v; update(); });
       wireSeg(bar, "cd-market", v => { S.market = v; update(); });
       async function update() {
-        out.innerHTML = `<div class="loading">Scoring ${esc(S.symbol)}…</div>`;
-        const { rows, score, price } = await confluence(S.symbol, S.market);
+        setLoading(out, `Scoring ${esc(S.symbol)}…`);
+        const [{ rows, score, price }, tick] = await Promise.all([
+          confluence(S.symbol, S.market), ticker(S.symbol, S.market)]);
         if (!alive()) return;
         const chip = (label, ok, value) => `<span class="tag" style="color:${ok ? GREEN : RED};border-color:${ok ? GREEN : RED}">${ok ? "▲" : "▼"} ${label}${value ? " " + value : ""}</span>`;
         out.innerHTML = demoNote() + `
         <div class="kpis">
           ${kpi("Confluence score", score + " / 20", verdictOf(score))}
           ${kpi("Price", fmt(price), esc(S.symbol) + " · " + esc(S.market))}
+          ${kpi("24H high / low",
+            tick && isFinite(tick.highPrice) && tick.highPrice
+              ? fmt(tick.highPrice) + " / " + fmt(tick.lowPrice) : "—",
+            tick && isFinite(tick.priceChangePercent)
+              ? pct(tick.priceChangePercent) + " · 24h change" : "24h range")}
           ${kpi("Signals checked", "20", "4 checks × 5 timeframes · closed candles")}
         </div>
         <div class="scorebar"><i style="--score:${Math.max(score, 1)};width:${score * 5}%"></i></div>
@@ -3496,7 +3551,7 @@
       wireSeg(bar, "sig-mode", v => { S.mode = v; update(); });
       wireSeg(bar, "sig-market", v => { S.market = v; update(); });
       async function update() {
-        out.innerHTML = `<div class="loading">Evaluating ${esc(S.mode)} setup…</div>`;
+        setLoading(out, `Evaluating ${esc(S.mode)} setup…`);
         const sig = await buildSignal(S.symbol, S.market, S.mode);
         if (!alive()) return;
         const head = `<div class="kpis">
@@ -3586,7 +3641,7 @@
         if (S.refreshSec) timer = every(el, S.refreshSec * 1000, update);
       });
       async function update() {
-        out.innerHTML = `<div class="loading">Checking 14 timeframes…</div>`;
+        setLoading(out, `Checking 14 timeframes…`);
         const tick = await ticker(S.symbol, S.market);
         const rows = await scan(TFS, async tf => {
           const k = await K(S.symbol, tf, 520, S.market);
@@ -3667,7 +3722,7 @@
       wireSeg(bar, "cb-market", v => { S.market = v; update(); });
       bar.querySelector("#cb-chart-tf").onchange = e => { S.chartTf = e.target.value; update(); };
       async function update() {
-        out.innerHTML = `<div class="loading">Computing WaveTrend on 14 timeframes…</div>`;
+        setLoading(out, `Computing WaveTrend on 14 timeframes…`);
         const tick = await ticker(S.symbol, S.market);
         const rows = await scan(TFS, async tf => {
           const k = await K(S.symbol, tf, 520, S.market);

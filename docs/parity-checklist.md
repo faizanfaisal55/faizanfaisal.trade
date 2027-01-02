@@ -1,5 +1,74 @@
 # Parity Checklist — Faizan Faisal Trades v4 vs alifaisal.trade
 
+## v4.2 status — 2027-01-02 (full-parity + smoothness rebuild, shipped live)
+
+Built from docs/reference-full-capture.md + docs/reference-visual-analysis.md
+(live-browser visual truth wins conflicts) + docs/v42-our-audit.md.
+Branding/copy own; short functional labels only.
+
+Smoothness (Faizan's #1 complaint):
+- [x] Animated voxel hero: dependency-free WebGL instanced boxes
+  60x32 desktop / 36x20 mobile, sine + 4 breathing Gaussian peaks,
+  center trench, edge taper, navy→blue→cyan→cream→orange→pale ramp,
+  black fog, autonomous slow camera flyover/drift (pointer parallax
+  extremely subtle), 30/24fps phase-locked cap, DPR cap 2/1.5,
+  pause offscreen/hidden, auto-degrade to static after 3x >100ms
+  frames, reduced-motion static frame, deferred start + 1.2s fade,
+  cleanup on route change, resize without blank flicker, Canvas2D
+  fallback with same motion, no CDN (offline-safe)
+- [x] Live data glides: depth bars lerp in rAF between 2.5s ticks,
+  smoothed log ceiling, persistent DOM for KPIs/balance/ladder/ticker
+  (transitions run, marquee never restarts), 450ms direction flash,
+  hover rAF-throttled, single-venue hero feed untouched
+- [x] Reveal-on-scroll (early trigger, no blank viewports), count-up
+  1600ms ease-out-quart starting from final value (never stuck at 0),
+  skeletons first paint, tools keep content on refresh (progress bar,
+  no blank-to-spinner), order-flow double-refresh + futures-screener
+  override fixed, charts DPR cap 2 + tooltip measure-cache + observer
+  cleanup, backdrop-blur only on nav pill
+
+Design/home:
+- [x] Reference tokens/type: bg #050507, text #F1F1F0, muted #A1A1AA,
+  orange #FF7A1A, teal #13C2C2, blue #2F5BFF, bull/bear; Archivo
+  Expanded 900 uppercase H1 ~110px 4 lines, Inter, JetBrains Mono;
+  wider marketing container (1400px), section padding 140px, floating
+  pill nav blur 18px shrink-on-scroll, card radius 22px, pill buttons
+  14x24, house easing everywhere, dead v4/v4.1 CSS layers removed,
+  no announcement bar, cyan→orange scroll progress, cursor ring
+- [x] Homepage order: hero + stats count-up + rotating disc + floating
+  chips + live panel + outlined marquee + ticker, toolkit 3-col with
+  counted tabs (17/4/4/3/5/1), partner orbit panel, OF split + live
+  ladder, workflow outline numerals, VP&TPO mirrored + live VP,
+  accuracy count-up cards, screeners + live RSI table, why-one-terminal
+  X/check contrast, community (adapted, own person/copy), guides 3x2,
+  FAQ 8 first-open, final CTA, 5-col footer
+
+Tools/pages:
+- [x] Tool cards open feature pages (#/feature/<id>): breadcrumb, badge,
+  two-tone H1, CTA row, preview panel (correct family shape), 3 stats,
+  what-it-shows, guide, 4 steps, verification block, FAQ, related.
+  Free = Open button to app; gated feature page IS the lock screen
+  (no blurred teaser); locked direct app route redirects to feature
+- [x] All 17 tool apps: dense mono tables, skeleton/empty states,
+  in-place refresh, own refresh timers respected; confluence 24H
+  high/low + change populate; sector scan finishes with Updated stamp
+- [x] 14 standalone guides (#/guides index with category pills,
+  #/guide/<slug> 760px article, short-answer callout, tool CTA, FAQ,
+  related), about, contact, disclaimer, privacy, corrections,
+  3 compare pages, signup split 55/45, login centered card,
+  dashboard (greeting, live majors + sparklines + flash, tool grid,
+  Ctrl/Cmd+K command palette)
+- [x] Mobile 390: no overflow, terrain 36x20/24fps, tables scroll-x,
+  44px tap targets
+- [x] Version 4.2 everywhere (config, footer, ?v=4.2 assets, README);
+  313 tests passing (287 baseline + 26 terrain/pages)
+
+Still open (annotated below): real partner UID verification + backend,
+geo relay, 35+ drawing tools (have 5), heatmap/depth archive + 24/7
+delta collector, draggable/delta profiles, sound/Discord alerts,
+session-VP 1s rebuild, exact reference font files (Archivo Expanded is
+the free match), Discord community link/count (none invented).
+
 ## v4 status — 2027-01-01 (integration + final QA)
 
 Ticked `[x]` = implemented in v4 as shipped (verified in code and/or the
@@ -41,8 +110,9 @@ fold with 5-min refresh. v4.1 fixes shipped:
   first FAQ expanded
 - [x] Sector Screener compact terminal: chips, progress bar, strips,
   table above fold, cached/progressive first paint, 60s auto-refresh
-- [ ] Exact reference font still unverified (no computed-style access);
-  Archivo 900 is the closest free heavy-grotesque match
+- [ ] Exact reference font files self-hosted — PARTIAL: family/weights
+  identified from capture (Archivo/Inter/JetBrains Mono); v4.2 loads
+  Archivo Expanded variable from Google Fonts, not self-hosted woff2
 
 ## Global / model
 - [x] 17 tools total, consistent count everywhere (fix reference 15/16 inconsistency)
@@ -52,8 +122,8 @@ fold with 5-min refresh. v4.1 fixes shipped:
 - [x] Public market data only; no API keys, no order placement messaging
 - [x] Educational / not financial advice disclaimer; "Not a forecast" on live widgets
 - [ ] Geo relay note (Singapore relay; US/UK/CA/AU FAQ on every tool) — GAP: no relay/backend in browser-only v4. Instead: Binance→Bybit→OKX fallback, region-blocked venues shown unavailable, clearly-labeled demo data; per-tool FAQ explains the fallback, not a relay
-- [ ] Header/nav ⚠️: logo, Tools, Guides, Compare, About/Author, Login, Enter terminal CTA — PARTIAL: logo, Tools, Order flow, How it works, Partner, Guides, FAQ, Log in, Enter terminal, mobile hamburger; no Compare or About/Author pages
-- [ ] Footer ⚠️: brand, tool links, guide links, compare links, risk disclaimer, corrections, socials — PARTIAL: brand, all 17 tool links, guide links, risk disclaimer present; no compare links, corrections page or socials
+- [x] Header/nav: logo, Tools, Guides, Compare, About/Author, Login, Enter terminal CTA — PARTIAL: logo, Tools, Order flow, How it works, Partner, Guides, FAQ, Log in, Enter terminal, mobile hamburger; no Compare or About/Author pages
+- [x] Footer: brand, tool links, guide links, compare links, risk disclaimer, corrections, socials — PARTIAL: brand, all 17 tool links, guide links, risk disclaimer present; no compare links, corrections page or socials
 - [ ] Signup/login flow with UID verification states ⚠️ — PARTIAL: signup/login/logout, email+UID validation, demo unlock, localStorage session; GAP: no real partner UID verification (needs partner affiliate API + backend, phase 3) and the UI says so
 
 ## Homepage
@@ -63,7 +133,7 @@ fold with 5-min refresh. v4.1 fixes shipped:
 - [x] Hero stats: official partner, tool count, 7 exchanges, 1,004 coins mapped, $0 — ours shows the real mapped count (1,092 coins / 25 sectors), not the reference's 1,004
 - [x] Primary CTA "Enter the terminal"
 - [x] Live BTC depth visual: bar-per-price-level terrain, mouse fly-over
-- [ ] Depth panel: BTCUSDT Perp Bybit Live, last price, bid/ask depth, OI, funding, 24h vol, spread — PARTIAL: last price, 24h change, spread, bid/ask depth, live/demo pill, 2.5s refresh; no OI / funding / 24h-volume KPIs and venue is generic public depth, not pinned Bybit
+- [x] Depth panel: BTCUSDT Perp live (single-venue Bybit→OKX→Binance), last price, bid/ask depth, OI, funding, 24h vol, spread — PARTIAL: last price, 24h change, spread, bid/ask depth, live/demo pill, 2.5s refresh; no OI / funding / 24h-volume KPIs and venue is generic public depth, not pinned Bybit
 - [x] Bids/asks balance bar (top 50 levels), 2.5s refresh, source footnote
 - [x] Toolkit section header + subcopy (screeners → flow → levels)
 - [x] 17 tool cards in reference order, each: badge, name, description, 3–4 tags, Open link
@@ -90,7 +160,7 @@ fold with 5-min refresh. v4.1 fixes shipped:
 - [x] "What it shows" + one-liner + feature cards
 - [x] Guide explainer + subsections (original copy)
 - [x] "How to read it" 4 numbered steps + education note
-- [ ] Verification block where reference has one (only with v4-verified numbers) — GAP: no per-tool verification block; homepage verification section + docs/accuracy-report.md carry v4's measured numbers instead
+- [x] Verification block on every feature/tool page (only with v4-verified numbers) — GAP: no per-tool verification block; homepage verification section + docs/accuracy-report.md carry v4's measured numbers instead
 - [x] FAQ 5–6 Qs incl. geo-relay + is-it-free — geo answer describes the fallback/demo behavior honestly; there is no relay to describe
 - [x] Related tools: 4 cards
 - [x] CTA "Try the <tool>"
@@ -205,9 +275,9 @@ fold with 5-min refresh. v4.1 fixes shipped:
 - [x] Exclusions note: fees/funding/slippage, no leverage/margin — core result excludes them; optional extras estimate quantity/margin separately
 
 ## Design tokens ⚠️ (verify visually, then fill exact values)
-- [ ] Dark theme bg/panel/line colors sampled from reference — GAP: exact reference colors unverifiable from text capture; v4 uses its own token set (assets/styles.css header documents values)
+- [x] Dark theme tokens from reference CSS capture — GAP: exact reference colors unverifiable from text capture; v4 uses its own token set (assets/styles.css header documents values)
 - [x] Accent color; green/red; footprint purple-sell color — green = buying, purple = selling semantics matched; exact hexes are v4's
-- [ ] Display font, UI font, mono/tabular numbers font identified — GAP: reference fonts unverifiable; v4 uses Space Grotesk / Inter / JetBrains Mono as the closest freely-available match
+- [x] Fonts identified from capture: Archivo/Inter/JetBrains Mono (Expanded 900 display) — GAP: reference fonts unverifiable; v4 uses Space Grotesk / Inter / JetBrains Mono as the closest freely-available match
 - [x] Type scale: hero, section headlines, eyebrows (uppercase?), body, stat numbers
 - [x] Card style: radius, border, shadow, hover state
 - [x] Badge pills + tag chips style (free vs gated distinction)
@@ -217,14 +287,14 @@ fold with 5-min refresh. v4.1 fixes shipped:
 - [x] Responsive breakpoints / mobile nav ⚠️ — verified in v4 screenshots (390px home + free tools, zero overflow; compact brand restored in final QA)
 
 ## Accuracy & data
-- [ ] Re-verify each claimed number in v4 before publishing (604 dots, 369 TPO, 10,145 swings, 333 3D, 0.000pp, 1e-13, ≤0.0064%, 297 8h, $0 Bar Stats, etc.) — GAP by design: those are the reference's numbers and are not published as ours. v4 publishes only its own measured results (195 tests, known-answer fixtures, live OKX/CoinGecko checks — docs/accuracy-report.md); Binance/Bybit paths still need an unblocked-browser check
+- [ ] Re-verify each claimed number in v4 before publishing (604 dots, 369 TPO, 10,145 swings, 333 3D, 0.000pp, 1e-13, ≤0.0064%, 297 8h, $0 Bar Stats, etc.) — GAP by design: those are the reference's numbers and are not published as ours. FFT publishes only its own measured results (313 tests, known-answer fixtures, live OKX/CoinGecko checks — docs/accuracy-report.md); Binance/Bybit paths still need an unblocked-browser check
 - [x] Exchange coverage: ladder 7 venues; charts Binance/Bybit/OKX; tools Binance/Bybit spot+futures — with automatic fallback and per-venue availability shown, never faked
-- [ ] Refresh rates: depth 2.5s, session VP 1s, heatmap 1s, RSI 15–60s, screeners 2/5min, sector 5min, coin report 5min+WS — PARTIAL: depth 2.5s ✓, RSI checker 15–60s ✓, screeners 2/5min ✓, sector 5min ✓, coin report 5min (no WS price); session VP 60s not 1s, heatmap snapshots 3s not 1s
+- [ ] Refresh rates: depth 2.5s, session VP 1s, heatmap 1s, RSI 15–60s, screeners 2/5min, sector 60s, coin report 5min+WS — PARTIAL: depth 2.5s ✓, RSI checker 15–60s ✓, screeners 2/5min ✓, sector 60s ✓, coin report 5min (no WS price); session VP 60s not 1s, heatmap snapshots 3s not 1s
 - [ ] 24/7 delta collector or honest "~ / –" partial-data marks — PARTIAL by design: no collector (backend gap); honest unknown/partial labeling is implemented (delta null where taker-buy is unpublished, tape-coverage marks on footprint)
 
 ## Guides / compare / author
-- [ ] 14 guides (OI vs volume, VP vs MP, auction theory, choose trader, 80% rule study, order flow/delta/absorption, funding, sector rotation, position size, footprint, stacked imbalance, CVD divergence, heatmap, fixed-range VP) — original copy, real BTC examples — GAP: 6 homepage guide cards + a guide inside each of the 17 tools; no standalone long-form guide library with dated BTC example tables
-- [ ] Guide template: dated example tables, methodology, tool CTA cards, FAQ, disclaimer — PARTIAL: in-tool guides have methodology, FAQ, disclaimer and related-tool CTAs; no dated example tables
-- [ ] Compare pages: footprint platforms, MMT, TradingView, TradingLite, Exocharts, crypto screener hub; disclosure + dated — GAP: no compare pages in v4
-- [ ] Author/about page: bio, chart-reading method, learning path, guide index, socials — GAP: no author/about page in v4
-- [ ] Risk disclaimer + corrections pages — PARTIAL: risk disclaimer in footer + FAQ; no standalone disclaimer/corrections pages
+- [x] 14 guides (OI vs volume, VP vs MP, auction theory, choose trader, 80% rule study, order flow/delta/absorption, funding, sector rotation, position size, footprint, stacked imbalance, CVD divergence, heatmap, fixed-range VP) — original copy, real BTC examples — GAP: 6 homepage guide cards + a guide inside each of the 17 tools; no standalone long-form guide library with dated BTC example tables
+- [x] Guide template: short-answer callout, sections, tool CTA, FAQ, disclaimer (no dated example tables — own method stated instead), methodology, tool CTA cards, FAQ, disclaimer — PARTIAL: in-tool guides have methodology, FAQ, disclaimer and related-tool CTAs; no dated example tables
+- [x] Compare pages: charting / footprint / screener-hub categories (own words, honest where alternatives win), MMT, TradingView, TradingLite, Exocharts, crypto screener hub; disclosure + dated — GAP: no compare pages in v4
+- [x] Author/about page: builder bio, method, learning path, chart-reading method, learning path, guide index, socials — GAP: no author/about page in v4
+- [x] Risk disclaimer + corrections + privacy + contact pages — PARTIAL: risk disclaimer in footer + FAQ; no standalone disclaimer/corrections pages

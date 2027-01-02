@@ -1,6 +1,6 @@
 # Faizan Faisal Trades (FFT) — Crypto Order Flow Terminal
 
-**v4.1** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
+**v4.2** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
 Live preview: https://faizanfaisal55.github.io/faizanfaisal.trade/
 
 A static, no-build-step website: a homepage plus 17 in-browser crypto
@@ -43,7 +43,14 @@ use it).
 index.html            Page shell, meta/canonical (faizanfaisal.trade), unlock modal
 assets/config.js      ONE place to rebrand: name, short name, domain, referral
                       code, partner name/link, symbols, 14 timeframes
-assets/styles.css     v4.1 design system / tokens (Archivo / Inter /
+assets/styles.css     v4.2 single-layer design system (Archivo Expanded /
+                      Inter / JetBrains Mono, reference tokens, house easing)
+assets/terrain.js     Animated voxel hero: dependency-free WebGL instanced
+                      boxes (60x32 / 36x20, sine+Gaussian heights, trench,
+                      ramp+fog, 30/24fps phase-locked, DPR caps, autonomous
+                      camera drift, Canvas2D fallback, reduced-motion static)
+assets/pages.js       14 learn guides, compare, about/contact/disclaimer/
+                      privacy/corrections content (own words)
                       JetBrains Mono, green=buying / purple=selling), responsive
 assets/charts.js      HiDPI chart engine: candles, footprint, profiles, depth,
                       crosshair, nice-tick axes, resize handling
@@ -54,10 +61,12 @@ assets/api.js         Public API layer: Binance → Bybit → OKX fallback,
 assets/sectors-data.js  25-sector / 1,092-coin mapping (CoinGecko-derived)
 assets/exchanges.js   Aggregated depth (7 venues), whale prints, liquidation WS
 assets/tools.js       The 17 tools (renderers + original guide/FAQ per tool)
-assets/app.js         Hash router (#/ home, #/tool/<id>), homepage, auth/unlock,
-                      shell symbol search + 14-TF timeframe controls
-tests/                Node test suites (195 + 85 data-layer tests, see below)
-docs/parity-checklist.md   parity vs reference: 112/138 at v4, v4.1 fixes noted, gaps annotated
+assets/app.js         Hash router (#/ home, #/feature/<id> marketing pages,
+                      #/tool/<id> apps, #/guides + #/guide/<slug>, #/compare,
+                      #/about etc., #/login #/signup #/dashboard), homepage,
+                      auth/unlock, command palette (Ctrl/Cmd+K)
+tests/                Node test suites (313 tests, see below)
+docs/parity-checklist.md   parity vs reference incl. v4.2 smoothness/visual items
 docs/accuracy-report.md    Measured accuracy results + reference cross-check
 docs/reference-capture.md  Reference-site capture the parity work was based on
 tools/screenshot.mjs  Headless-Chrome visual QA (see docs/screenshot-howto.md)
@@ -78,16 +87,16 @@ Calculator**.
 
 Free-account gated (signup/login modal with email + partner UID,
 validation, `localStorage` session, plus a labeled local "demo unlock"
-for testing; locked tools render a teaser only — the live tool never
-runs behind the lock overlay): Order Flow, Advanced OF Chart
+for testing; tool cards open feature pages, and a gated feature page is
+the lock screen — the live tool never runs behind an overlay): Order Flow, Advanced OF Chart
 (footprint), Volume Profile, TPO Chart, RSI Screener, Futures Screener,
 Trend Screener, Confluence Zones, Anchored VWAP, Fibonacci Levels, Coin
 Report, FFT Signals, RSI Checker, Cipher B Checker.
 
-Every tool page carries: badge, headline, 4-stat strip, symbol search
-(any USDT perpetual) + timeframe controls, the live tool, "What it
-shows" feature cards, an original guide, 4-step "how to read it", FAQ,
-and 4 related tools.
+Every tool has a feature page (badge, two-tone headline, CTA, preview,
+3 stats, "What it shows", original guide, 4-step "how to read it",
+verification note, FAQ, related tools) and an app page (symbol search
+over any USDT perpetual + timeframe controls + the live tool).
 
 ## Accuracy approach
 
@@ -100,11 +109,12 @@ detail and measured results in `docs/accuracy-report.md`:
   dots only beyond ±53 on closed candles, ZigZag 2.5×ATR confirmed
   swings (no repaint), true median, iterative 20%-cap cap-weighting,
   exact-timestamp rolling change (price precisely X hours ago).
-- **195 automated tests** over the shipped code: known-answer fixtures
+- **313 automated tests** over the shipped code: known-answer fixtures
   computed by hand/Python independently of the JS (EMA, RSI on Wilder's
   published series, ATR, VWAP, value area, Cipher B, TPO), chart
-  geometry, and sector mapping. Suites: accuracy 65, charts 66,
-  indicators 51, sectors 13 — all passing.
+  geometry, sector mapping, data layer, terrain field/pacing and page
+  content. Suites: accuracy 65, charts 66, indicators 51, sectors 20,
+  data-layer 85, terrain/pages 26 — all passing.
 - **Live cross-checks actually run**: JS vs independent Python
   recomputation on the same 1,000 live OKX candles agreed to full
   float precision; aggregated depth verified across 5/7 venues from
@@ -123,19 +133,20 @@ detail and measured results in `docs/accuracy-report.md`:
 
 ## Design
 
-v4 design system in `assets/styles.css` (tokens documented at the top of
-the file): dark terminal theme, Space Grotesk display / Inter UI /
-JetBrains Mono tabular numbers, cyan accent, green = aggressive buying
-and purple = aggressive selling throughout (footprint, depth, CVD).
-Homepage: live BTC depth-terrain hero (bar per price level, hover
-inspection, bid/ask balance bar, 2.5s refresh), 17 tool cards in
-reference order, partner lockup, order-flow / how-it-works / VP-TPO /
-verification / screeners / comparison / guides / FAQ sections. Fully
-responsive with a mobile hamburger nav and compact brand; visual QA
-screenshots of all 22 views (desktop + mobile) via
-`tools/screenshot.mjs` — see `docs/screenshot-howto.md`. Exact reference
-fonts/colors could not be verified from text capture, so v4 uses the
-closest freely-available match and says so in the CSS header.
+v4.2 design system in `assets/styles.css` (single layer, tokens at the
+top): near-black bg, orange/teal/blue accents, Archivo Expanded 900
+display, Inter UI, JetBrains Mono numbers, house easing
+cubic-bezier(.16,1,.3,1), green = buying / purple = selling in
+footprint and ask depth. Homepage: animated WebGL voxel terrain hero
+(autonomous camera drift, undulating columns, fades in after text),
+live BTC panel with lerped depth bars and in-place KPI/ladder/ticker
+updates (2.5s), rotating disc, floating chips, outlined marquee,
+3-col toolkit with counted filter tabs, partner orbit panel, feature
+splits with live widgets, outline-numeral workflow, accuracy count-ups,
+community, guides, FAQ. Reveal-on-scroll triggers early; counters
+start from their final value so they can never stick at 0. Visual QA:
+`tools/screenshot.mjs` (home + 17 tools + feature/guide/auth/dashboard,
+desktop 1440 + mobile 390).
 
 ## What is real vs approximated (browser-only)
 
@@ -168,7 +179,7 @@ Approximations, labeled inside each tool's guide:
   demo data; there is no Singapore relay in the browser-only build.
 
 Full gap list with reasons: `docs/parity-checklist.md`
-(112 of 138 items ticked at v4).
+(see the v4.2 status block).
 
 ## Phase 3 (backend + launch)
 
@@ -179,7 +190,7 @@ Full gap list with reasons: `docs/parity-checklist.md`
   blocked; 24/7 delta/trade/depth archive for historical footprint,
   heatmap backfill and complete whale/liquidation history.
 - Alerts beyond the browser tab (sound, Discord/webhooks), drawing
-  templates, long-form guides/compare/author pages.
+  templates.
 - Domain registration (faizanfaisal.trade) + DNS, analytics, legal
   pages (terms/privacy/risk) before public launch.
 
@@ -190,11 +201,13 @@ for f in assets/*.js; do node --check "$f"; done
 node tests/accuracy.test.js     # 65 known-answer / formula tests
 node tests/charts.test.js       # 66 chart scaling/axis/geometry tests
 node tests/indicators.test.js   # 51 indicator tests
-node tests/sectors.test.js      # 13 sector mapping + cap-weight tests
-# 195 passed, 0 failed (2027-01-01)
+node tests/sectors.test.js      # 20 sector mapping + cap-weight tests
+node tests/data-layer.test.js   # 85 heroFeed/ticker/aggregated-depth tests
+node tests/terrain.test.js      # 26 terrain field/pacing + pages tests
+# 313 passed, 0 failed (2027-01-02)
 
-# Visual QA (22 views, desktop + mobile):
-OUT_DIR=docs/screenshots-v4-final node tools/screenshot.mjs
+# Visual QA (home + 17 tools + pages, desktop 1440 + mobile 390):
+OUT_DIR=docs/screenshots-v42 node tools/screenshot.mjs
 ```
 
 ## Disclaimer

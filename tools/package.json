@@ -1,0 +1,15 @@
+{
+  "name": "fft-visual-qa",
+  "version": "1.0.0",
+  "description": "Headless screenshot tooling for Faizan Faisal Trades visual QA",
+  "scripts": {
+    "screenshots": "node screenshot.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "puppeteer": "^26.3.0"
+  },
+  "private": true
+}

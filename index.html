@@ -9,12 +9,12 @@
 <meta property="og:title" content="Faizan Faisal Trades — Crypto Order Flow Terminal">
 <meta property="og:description" content="Price shows the move. Order flow shows the hands behind it. 17 tools, 3 without signup.">
 <meta property="og:url" content="https://faizanfaisal.trade/">
-<meta name="theme-color" content="#030507">
+<meta name="theme-color" content="#050507">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff6a00'/%3E%3Cpath d='M14 44 L26 30 L34 37 L50 18' stroke='%2304121a' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/styles.css?v=4.1">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,62..125,400..900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/styles.css?v=4.2">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"What is Faizan Faisal Trades?","acceptedAnswer":{"@type":"Answer","text":"A browser-based crypto trading terminal with 17 tools: order flow, footprint charts, volume profile, TPO, anchored VWAPs, Fibonacci levels, confluence zones, screeners, a coin report, a confluence dashboard, structured trade ideas and a position size calculator. Nothing to install."}},
@@ -25,10 +25,11 @@
 </script>
 </head>
 <body>
+<div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
 <header class="topbar"><div class="wrap"><div class="nav-pill">
   <a class="logo" href="#/"><span class="logo-mark" id="logo-mark">fft.</span><span class="logo-name" id="brand-name">Faizan Faisal Trades</span></a>
   <nav class="main" id="main-nav" aria-label="Main">
-    <a href="#tools">Tools</a><a href="#order-flow">Order flow</a><a href="#how">How it works</a><a href="#partner">Partner</a><a href="#guides">Guides</a><a href="#faq">FAQ</a>
+    <a href="#tools">Tools</a><a href="#order-flow">Order flow</a><a href="#how">How it works</a><a href="#verification">Accuracy</a><a href="#faq">FAQ</a><a href="#/guides">Learn</a>
   </nav>
   <div class="header-actions">
     <button class="btn ghost small" id="nav-login">Log in</button>
@@ -40,7 +41,8 @@
 </div></div>
 <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile" hidden>
   <a href="#tools">Tools</a><a href="#order-flow">Order flow</a><a href="#how">How it works</a>
-  <a href="#partner">Partner</a><a href="#guides">Guides</a><a href="#faq">FAQ</a>
+  <a href="#verification">Accuracy</a><a href="#faq">FAQ</a><a href="#/guides">Learn</a>
+  <a href="#/about">About</a><a href="#/compare">Compare</a><a href="#/dashboard">Dashboard</a>
   <a href="#/tool/sector-screener">Sector Screener <span class="pill free">Free · no signup</span></a>
   <a href="#/tool/confluence-dashboard">Confluence Dashboard <span class="pill free">Free · no signup</span></a>
   <a href="#/tool/position-size">Position Size Calculator <span class="pill free">Free · no signup</span></a>
@@ -56,29 +58,32 @@
       <p>Order flow, market structure and key levels in one browser terminal. Nothing to install, no API keys, no custody of funds.</p>
       <p class="foot-domain" id="foot-domain">faizanfaisal.trade</p>
     </div>
-    <div><h4>Tools</h4><nav class="foot-links" id="foot-tools" aria-label="Tools"></nav></div>
-    <div><h4>Learn</h4><nav class="foot-links" aria-label="Learn">
-      <a href="#guides">Guides</a>
-      <a href="#how">How it works</a>
-      <a href="#order-flow">Order flow</a>
-      <a href="#/tool/footprint" data-guide="footprint">Reading a footprint chart</a>
-      <a href="#/tool/volume-profile" data-guide="volume-profile">Volume profile &amp; the POC</a>
-      <a href="#/tool/tpo" data-guide="tpo">Market Profile / TPO basics</a>
-      <a href="#/tool/futures-screener" data-guide="futures-screener">Funding &amp; open interest</a>
-      <a href="#/tool/sector-screener" data-guide="sector-screener">Sector rotation</a>
-      <a href="#/tool/position-size" data-guide="position-size">Position sizing</a>
-    </nav></div>
-    <div><h4>Company &amp; risk</h4><nav class="foot-links" aria-label="Company">
+    <div><h4>Free · no signup</h4><nav class="foot-links" id="foot-free" aria-label="Free tools"></nav></div>
+    <div><h4>Order flow &amp; levels</h4><nav class="foot-links" id="foot-flow" aria-label="Order flow and levels"></nav></div>
+    <div><h4>Screeners &amp; signals</h4><nav class="foot-links" id="foot-screen" aria-label="Screeners and signals"></nav></div>
+    <div><h4>Company</h4><nav class="foot-links" aria-label="Company">
+      <a href="#/about">About</a>
+      <a href="#/guides">Learn / guides</a>
+      <a href="#/compare">Compare</a>
       <a href="#partner">Exchange partner</a>
       <a href="#faq">FAQ</a>
       <a href="#verification">How numbers are checked</a>
-      <a href="#tools">All 17 tools</a>
+      <a href="#/disclaimer">Risk disclaimer</a>
+      <a href="#/privacy">Privacy</a>
+      <a href="#/corrections">Corrections</a>
+      <a href="#/contact">Contact</a>
     </nav>
     <p class="foot-risk">Educational analytics only — not financial advice, not a signal service.</p></div>
   </div>
   <p class="foot-disclaimer"><b>Risk disclaimer:</b> This site provides educational market analytics only. It is not financial advice, not a signal service and not a recommendation to buy or sell any asset. Crypto and leveraged trading carry a high risk of loss, including loss of your entire capital. Data comes from public exchange APIs and may be delayed or inaccurate; where a live feed is unreachable from your browser, tools show clearly-labeled demo data. Always do your own research.</p>
-  <p class="foot-base">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span> · All tools read public market data only.<span class="version-tag" id="version-tag">v4.1</span></p>
+  <p class="foot-base">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span> · All tools read public market data only.<span class="version-tag" id="version-tag">v4.2</span></p>
 </div></footer>
+
+<button class="back-top" id="back-top" aria-label="Back to top">↑</button>
+<div class="palette-back" id="palette-back" role="dialog" aria-modal="true" aria-label="Search tools and pages"><div class="palette">
+  <input type="text" id="palette-input" placeholder="Search tools and pages…  (Esc to close)" autocomplete="off">
+  <div class="palette-list" id="palette-list"></div>
+</div></div>
 
 <div class="modal-back" id="unlock-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal">
   <button class="modal-x" id="modal-close-x" aria-label="Close">×</button>
@@ -100,13 +105,15 @@
   <p class="small muted">Browser-only account: your session is stored on this device. Referral UID verification against the partner program is not active yet.</p>
 </div></div>
 
-<script src="assets/config.js?v=4.1"></script>
-<script src="assets/indicators.js?v=4.1"></script>
-<script src="assets/api.js?v=4.1"></script>
-<script src="assets/sectors-data.js?v=4.1"></script>
-<script src="assets/exchanges.js?v=4.1"></script>
-<script src="assets/charts.js?v=4.1"></script>
-<script src="assets/tools.js?v=4.1"></script>
-<script src="assets/app.js?v=4.1"></script>
+<script src="assets/config.js?v=4.2"></script>
+<script src="assets/indicators.js?v=4.2"></script>
+<script src="assets/api.js?v=4.2"></script>
+<script src="assets/sectors-data.js?v=4.2"></script>
+<script src="assets/exchanges.js?v=4.2"></script>
+<script src="assets/charts.js?v=4.2"></script>
+<script src="assets/tools.js?v=4.2"></script>
+<script src="assets/terrain.js?v=4.2"></script>
+<script src="assets/pages.js?v=4.2"></script>
+<script src="assets/app.js?v=4.2"></script>
 </body>
 </html>

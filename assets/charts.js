@@ -264,16 +264,16 @@
   }
   function colors() {
     return {
-      grid: "rgba(148,163,184,.13)",
-      axis: cssVar("--faint", "#7d8ea8"),
-      text: cssVar("--muted", "#aebdd2"),
-      up: cssVar("--green", "#16c784"),
-      down: cssVar("--red", "#ea3943"),
+      grid: "rgba(255,255,255,.08)",
+      axis: cssVar("--faint", "#9a9aa3"),
+      text: cssVar("--muted", "#a1a1aa"),
+      up: cssVar("--green", "#22c55e"),
+      down: cssVar("--red", "#f43f5e"),
       sellPurple: cssVar("--sell-purple", "#a855f7"),
-      accent: cssVar("--accent", "#22d3ee"),
-      amber: cssVar("--amber", "#f5b544"),
-      cross: "rgba(226,232,240,.45)",
-      panel: cssVar("--panel", "#0b1220")
+      accent: cssVar("--accent", "#ff7a1a"),
+      amber: cssVar("--amber", "#f59e0b"),
+      cross: "rgba(241,241,240,.45)",
+      panel: cssVar("--panel", "#131211")
     };
   }
   const C = colors();
@@ -281,11 +281,14 @@
   const FONT_B = "600 10.5px 'JetBrains Mono', ui-monospace, monospace";
 
   function setup(cv, height) {
-    const dpr = window.devicePixelRatio || 1;
+    /* DPR cap 2: uncapped 3x phones paid 9x pixels per redraw. */
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = cv.clientWidth || (cv.parentElement && cv.parentElement.clientWidth) || 800;
     const h = height || cv.clientHeight || 320;
     cv.style.height = h + "px";
-    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    /* Only realloc the backing store when size actually changes. */
+    if (cv.width !== Math.round(w * dpr)) cv.width = Math.round(w * dpr);
+    if (cv.height !== Math.round(h * dpr)) cv.height = Math.round(h * dpr);
     const ctx = cv.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -297,6 +300,9 @@
     if (cv.__fftRO || typeof ResizeObserver === "undefined") return;
     let lastW = cv.clientWidth, timer = null;
     cv.__fftRO = new ResizeObserver(() => {
+      if (!document.body.contains(cv)) { /* route changed: stop leaking */
+        cv.__fftRO.disconnect(); cv.__fftRO = null; return;
+      }
       if (Math.abs(cv.clientWidth - lastW) < 4) return;
       lastW = cv.clientWidth;
       clearTimeout(timer);
@@ -316,20 +322,35 @@
     if (cv.__fftHover) cv.removeEventListener("pointermove", cv.__fftHover);
     if (cv.__fftLeave) cv.removeEventListener("pointerleave", cv.__fftLeave);
     const tip = tooltipEl(cv);
-    cv.__fftHover = e => {
+    let queued = false, lastEvent = null, tipW = 0, tipH = 0, lastHtml = null;
+    const run = () => {
+      queued = false;
+      if (!lastEvent) return;
+      const e = lastEvent; lastEvent = null;
       const rect = cv.getBoundingClientRect();
       const x = e.clientX - rect.left, y = e.clientY - rect.top;
       const html = handler(x, y);
       if (tip) {
         if (html) {
-          tip.innerHTML = html; tip.style.display = "block";
+          if (html !== lastHtml) { /* measure only when content changes */
+            tip.innerHTML = html; lastHtml = html;
+            tip.style.display = "block";
+            tipW = tip.offsetWidth; tipH = tip.offsetHeight;
+          } else tip.style.display = "block";
           const pw = cv.parentElement.clientWidth;
-          tip.style.left = Math.min(x + 14, Math.max(0, pw - tip.offsetWidth - 6)) + "px";
-          tip.style.top = Math.max(2, y - tip.offsetHeight - 10) + "px";
-        } else tip.style.display = "none";
+          tip.style.left = Math.min(x + 14, Math.max(0, pw - tipW - 6)) + "px";
+          tip.style.top = Math.max(2, y - tipH - 10) + "px";
+        } else { tip.style.display = "none"; lastHtml = null; }
       }
     };
-    cv.__fftLeave = () => { if (tip) tip.style.display = "none"; handler(-1, -1); };
+    cv.__fftHover = e => {
+      lastEvent = e;
+      if (!queued) { queued = true; requestAnimationFrame(run); }
+    };
+    cv.__fftLeave = () => {
+      lastEvent = null; lastHtml = null;
+      if (tip) tip.style.display = "none"; handler(-1, -1);
+    };
     cv.addEventListener("pointermove", cv.__fftHover);
     cv.addEventListener("pointerleave", cv.__fftLeave);
   }
