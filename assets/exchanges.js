@@ -110,7 +110,10 @@
   }
 
   function failedVenue(venue, err) {
-    return { venue: venue, ok: false, error: shortError(err), mid: null, bids: [], asks: [] };
+    return {
+      venue: venue, ok: false, error: shortError(err), mid: null, bids: [], asks: [],
+      bestBid: null, bestAsk: null, spread: null
+    };
   }
 
   function venueResult(venue, rawBids, rawAsks) {
@@ -121,7 +124,12 @@
     if (bids.length && asks.length) mid = clean((bids[0][0] + asks[0][0]) / 2);
     else if (bids.length) mid = bids[0][0];
     else mid = asks[0][0];
-    return { venue: venue, ok: true, error: null, mid: mid, bids: bids, asks: asks };
+    return {
+      venue: venue, ok: true, error: null, mid: mid, bids: bids, asks: asks,
+      bestBid: bids.length ? bids[0][0] : null,
+      bestAsk: asks.length ? asks[0][0] : null,
+      spread: bids.length && asks.length ? clean(asks[0][0] - bids[0][0]) : null
+    };
   }
 
   function apiMessage(data, fallback) {
@@ -225,7 +233,7 @@
   /* Merge one side of every healthy venue into price bins of width
      binWidth (~0.05% of mid). Bids round down and asks round up to their
      bin edge so the merged book can never cross itself. */
-  function binLevels(venues, side, binWidth, isBid) {
+  function binLevels(venues, side, binWidth, isBid, maxLevels) {
     var bins = new Map();
     venues.forEach(function (venue) {
       venue[side].forEach(function (level) {
@@ -239,13 +247,22 @@
       return [entry[0], clean(entry[1])];
     });
     out.sort(function (a, b) { return isBid ? b[0] - a[0] : a[0] - b[0]; });
-    return out.slice(0, LEVELS);
+    return out.slice(0, maxLevels || LEVELS);
   }
 
   /* ---------- 1. aggregated depth ---------- */
 
-  async function aggregatedDepth(symbol) {
+  /* aggregatedDepth(symbol, opts{rangePct, levels})
+     rangePct (e.g. 0.0025 = +/-0.25%, up to 0.10 = +/-10%) widens the
+     price bins so `levels` rows span that range around mid; default
+     bins are 1bp. Empty-book contract: when no venue answers, bids/
+     asks are [], bestBid/bestAsk/mid/spread are null (never 0), and
+     `empty:true` + per-venue errors let the UI show an honest empty
+     state instead of a fake ladder. */
+  async function aggregatedDepth(symbol, opts) {
+    opts = opts || {};
     var parts = parseSymbol(symbol);
+    var levels = opts.levels > 0 ? Math.floor(opts.levels) : LEVELS;
     try {
       var settled = await Promise.allSettled(VENUES.map(function (def) {
         return fetchVenue(def, parts);
@@ -270,16 +287,58 @@
         if (!keep) v.excluded = true;
         return keep;
       });
-      var binWidth = mid ? mid * 0.0001 : null;
+      var binWidth = null;
+      if (mid) {
+        binWidth = opts.rangePct > 0
+          ? mid * opts.rangePct / levels
+          : mid * 0.0001;
+      }
+      /* Trim levels that cross the median mid (cross-venue dislocation
+         noise) so the aggregated ladder never shows a crossed book. */
+      var bids = binWidth ? binLevels(binVenues, "bids", binWidth, true, levels)
+        .filter(function (l) { return l[0] <= mid; }) : [];
+      var asks = binWidth ? binLevels(binVenues, "asks", binWidth, false, levels)
+        .filter(function (l) { return l[0] >= mid; }) : [];
+      if (mid && opts.rangePct > 0) {
+        bids = bids.filter(function (l) { return l[0] >= mid * (1 - opts.rangePct); });
+        asks = asks.filter(function (l) { return l[0] <= mid * (1 + opts.rangePct); });
+      }
+      /* Best bid/ask from raw venue tops (unbinned): bin edges can
+         collapse to mid and would report a fake zero spread. */
+      var rawBids = binVenues.map(function (v) { return v.bestBid; })
+        .filter(function (p) { return p !== null; });
+      var rawAsks = binVenues.map(function (v) { return v.bestAsk; })
+        .filter(function (p) { return p !== null; });
+      /* Trimmed to the median mid: a lagging venue's top can cross
+         another venue's top, and a negative aggregated spread would
+         be a dislocation artifact, not a tradable quote. */
+      var bidsAtOrBelowMid = rawBids.filter(function (p) { return !mid || p <= mid; });
+      var asksAtOrAboveMid = rawAsks.filter(function (p) { return !mid || p >= mid; });
+      var bestBid = bidsAtOrBelowMid.length ? Math.max.apply(null, bidsAtOrBelowMid)
+        : (bids.length ? bids[0][0] : null);
+      var bestAsk = asksAtOrAboveMid.length ? Math.min.apply(null, asksAtOrAboveMid)
+        : (asks.length ? asks[0][0] : null);
+      var bidVol = bids.reduce(function (a, l) { return a + l[1]; }, 0);
+      var askVol = asks.reduce(function (a, l) { return a + l[1]; }, 0);
       return {
         symbol: parts.symbol,
         mid: mid,
         binWidth: binWidth,
         venues: venues,
-        /* Trim levels that cross the median mid (cross-venue dislocation
-           noise) so the aggregated ladder never shows a crossed book. */
-        bids: binWidth ? binLevels(binVenues, "bids", binWidth, true).filter(function (l) { return l[0] <= mid; }) : [],
-        asks: binWidth ? binLevels(binVenues, "asks", binWidth, false).filter(function (l) { return l[0] >= mid; }) : [],
+        venuesLive: binVenues.length,
+        venuesTotal: venues.length,
+        bids: bids,
+        asks: asks,
+        bestBid: bestBid,
+        bestAsk: bestAsk,
+        spread: bestBid !== null && bestAsk !== null ? clean(bestAsk - bestBid) : null,
+        spreadPct: bestBid !== null && bestAsk !== null && mid
+          ? (bestAsk - bestBid) / mid * 100 : null,
+        bidVol: clean(bidVol),
+        askVol: clean(askVol),
+        imbalance: bidVol + askVol > 0 ? bidVol / (bidVol + askVol) : null,
+        empty: !bids.length && !asks.length,
+        source: binVenues.length ? "live" : "unavailable",
         updatedAt: Date.now()
       };
     } catch (err) {
@@ -288,8 +347,19 @@
         mid: null,
         binWidth: null,
         venues: VENUES.map(function (def) { return failedVenue(def.venue, err); }),
+        venuesLive: 0,
+        venuesTotal: VENUES.length,
         bids: [],
         asks: [],
+        bestBid: null,
+        bestAsk: null,
+        spread: null,
+        spreadPct: null,
+        bidVol: 0,
+        askVol: 0,
+        imbalance: null,
+        empty: true,
+        source: "unavailable",
         updatedAt: Date.now()
       };
     }
@@ -323,6 +393,45 @@
       });
   }
 
+  /* Whale bubbles: sum trades per (candle, price) and keep buckets at
+     or above minUsd (reference default $20M; $50M/$100M tiers via the
+     argument). Pure function over normalized trades
+     [{price, qty, time, isBuyerMaker}] so it is unit-testable and can
+     run over any venue's tape. side = dominant aggressive side. */
+  function whaleBubbles(trades, candleMs, minUsd) {
+    var bucketMs = candleMs > 0 ? candleMs : 3600000;
+    var threshold = minUsd === null || minUsd === undefined ? 20000000 : Number(minUsd);
+    var groups = new Map();
+    (trades || []).forEach(function (t) {
+      var price = Number(t.price), qty = Number(t.qty), time = Number(t.time);
+      if (!(price > 0) || !(qty > 0) || !isFinite(time)) return;
+      var candle = Math.floor(time / bucketMs) * bucketMs;
+      var key = candle + "@" + price;
+      var g = groups.get(key);
+      if (!g) {
+        g = { time: candle, price: price, qty: 0, usd: 0, buyUsd: 0, sellUsd: 0, count: 0 };
+        groups.set(key, g);
+      }
+      var usd = price * qty;
+      g.qty += qty; g.usd += usd; g.count++;
+      if (t.isBuyerMaker) g.sellUsd += usd; else g.buyUsd += usd;
+    });
+    return Array.from(groups.values())
+      .filter(function (g) { return g.usd >= threshold; })
+      .map(function (g) {
+        return {
+          time: g.time, price: g.price, qty: clean(g.qty),
+          usd: Math.round(g.usd * 100) / 100,
+          buyUsd: Math.round(g.buyUsd * 100) / 100,
+          sellUsd: Math.round(g.sellUsd * 100) / 100,
+          count: g.count,
+          side: g.buyUsd >= g.sellUsd ? "buy" : "sell",
+          tier: g.usd >= 100000000 ? 100 : g.usd >= 50000000 ? 50 : 20
+        };
+      })
+      .sort(function (a, b) { return a.time - b.time || b.usd - a.usd; });
+  }
+
   async function whaleTrades(symbol, minUsd) {
     var threshold = (minUsd === null || minUsd === undefined) ? 100000 : Number(minUsd);
     if (!isFinite(threshold) || threshold < 0) threshold = 100000;
@@ -344,6 +453,29 @@
         };
       }), threshold);
     } catch (binanceErr) {
+      try {
+        /* Bybit linear recent trades (limit 1000) before OKX, whose
+           history-trades window caps at 100 prints. */
+        var bybit = await fetchJson(
+          "https://api.bybit.com/v5/market/recent-trade?category=linear&symbol=" +
+            enc(parts.symbol) + "&limit=1000",
+          TIMEOUT_MS
+        );
+        if (!bybit || bybit.retCode !== 0 || !bybit.result || !Array.isArray(bybit.result.list)) {
+          throw apiMessage(bybit, "Bybit trades unavailable");
+        }
+        lastWhaleVenueName = "Bybit";
+        return normalizeWhales(bybit.result.list.map(function (t) {
+          return {
+            price: Number(t.price),
+            qty: Number(t.size),
+            time: Number(t.time),
+            /* Bybit side is the taker side. */
+            isBuyerMaker: String(t.side).toLowerCase() === "sell",
+            venue: "Bybit"
+          };
+        }), threshold);
+      } catch (bybitErr) {
       try {
         var okx = await fetchJson(
           "https://www.okx.com/api/v5/market/history-trades?instId=" + enc(parts.base + "-" + parts.quote) + "&limit=100",
@@ -367,6 +499,7 @@
         lastWhaleVenueName = null;
         return [];
       }
+      }
     }
   }
 
@@ -375,14 +508,26 @@
   }
 
   /* ---------- 3. liquidations (Binance futures force orders) ---------- */
-  /* No auto-reconnect: onStatus tells the caller what happened
-     ("live" | "unavailable" | "closed") and it may re-subscribe. */
 
-  function liquidations(symbol, onEvent, onStatus) {
+  /* liquidations(symbol, onEvent, onStatus, opts{reconnect, maxRetries})
+     Binance futures !forceOrder@arr. Honest status sequence:
+     "connecting" -> "live" on open; on drop, "reconnecting" with
+     exponential backoff (1s/2s/5s/10s...) up to maxRetries (default
+     10), then "unavailable"; user close -> "closed". A quiet stream
+     is normal (liquidations are episodic) and is NOT reported as
+     dead; close.status() / close.lastEventAt() expose liveness.
+     symbol "" or null = whole market. */
+  function liquidations(symbol, onEvent, onStatus, opts) {
+    opts = opts || {};
+    var reconnect = opts.reconnect !== false;
+    var maxRetries = opts.maxRetries != null ? opts.maxRetries : 10;
     var target = String(symbol || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     var lastStatus = null;
-    var opened = false;
     var closedByUser = false;
+    var retries = 0;
+    var timer = null;
+    var ws = null;
+    var lastEventAt = null;
 
     function report(status) {
       if (status === lastStatus) return;
@@ -392,64 +537,79 @@
       }
     }
     function emit(event) {
+      lastEventAt = Date.now();
       if (typeof onEvent === "function") {
         try { onEvent(event); } catch (e) { /* caller callback must not break the stream */ }
       }
     }
-
-    var ws = null;
-    try {
-      if (typeof WebSocket === "undefined") throw new Error("WebSocket unavailable");
-      ws = new WebSocket("wss://fstream.binance.com/ws/!forceOrder@arr");
-    } catch (err) {
-      report("unavailable");
-      return function close() { /* nothing was opened */ };
+    function scheduleReconnect() {
+      if (closedByUser) return;
+      if (!reconnect || retries >= maxRetries) { report("unavailable"); return; }
+      retries++;
+      report("reconnecting");
+      var delay = Math.min(10000, 1000 * Math.pow(2, retries - 1));
+      timer = setTimeout(connect, delay);
     }
-
-    ws.onopen = function () {
-      opened = true;
-      if (!closedByUser) report("live");
-    };
-    ws.onmessage = function (msg) {
-      var payload;
+    function connect() {
+      if (closedByUser) return;
+      report(retries ? "reconnecting" : "connecting");
       try {
-        if (!msg || typeof msg.data !== "string") return;
-        payload = JSON.parse(msg.data);
-      } catch (e) {
+        if (typeof WebSocket === "undefined") throw new Error("WebSocket unavailable");
+        ws = new WebSocket("wss://fstream.binance.com/ws/!forceOrder@arr");
+      } catch (err) {
+        scheduleReconnect();
         return;
       }
-      var items = Array.isArray(payload) ? payload : [payload];
-      items.forEach(function (item) {
-        var order = item && item.o ? item.o : item;
-        if (!order || !order.s) return;
-        var eventSymbol = String(order.s).toUpperCase();
-        if (target && eventSymbol !== target) return;
-        var price = Number(order.ap) > 0 ? Number(order.ap) : Number(order.p);
-        var qty = Number(order.q) > 0 ? Number(order.q) : Number(order.z);
-        if (!(price > 0) || !(qty > 0)) return;
-        emit({
-          symbol: eventSymbol,
-          side: String(order.S || "").toUpperCase(),
-          price: price,
-          qty: qty,
-          usd: Math.round(price * qty * 100) / 100,
-          time: Number(order.T) || Number(item && item.E) || Date.now()
+      var opened = false;
+      ws.onopen = function () {
+        opened = true;
+        retries = 0;
+        if (!closedByUser) report("live");
+      };
+      ws.onmessage = function (msg) {
+        var payload;
+        try {
+          if (!msg || typeof msg.data !== "string") return;
+          payload = JSON.parse(msg.data);
+        } catch (e) { return; }
+        var items = Array.isArray(payload) ? payload : [payload];
+        items.forEach(function (item) {
+          var order = item && item.o ? item.o : item;
+          if (!order || !order.s) return;
+          var eventSymbol = String(order.s).toUpperCase();
+          if (target && eventSymbol !== target) return;
+          var price = Number(order.ap) > 0 ? Number(order.ap) : Number(order.p);
+          var qty = Number(order.q) > 0 ? Number(order.q) : Number(order.z);
+          if (!(price > 0) || !(qty > 0)) return;
+          emit({
+            symbol: eventSymbol,
+            side: String(order.S || "").toUpperCase(),
+            price: price,
+            qty: qty,
+            usd: Math.round(price * qty * 100) / 100,
+            time: Number(order.T) || Number(item && item.E) || Date.now()
+          });
         });
-      });
-    };
-    ws.onerror = function () {
-      if (!opened && !closedByUser) report("unavailable");
-    };
-    ws.onclose = function () {
-      report(closedByUser || opened ? "closed" : "unavailable");
-    };
+      };
+      ws.onerror = function () { /* onclose follows and drives reconnect */ };
+      ws.onclose = function () {
+        if (closedByUser) { report("closed"); return; }
+        if (!opened && retries === 0 && !reconnect) { report("unavailable"); return; }
+        scheduleReconnect();
+      };
+    }
+    connect();
 
-    return function close() {
+    function close() {
       if (closedByUser) return;
       closedByUser = true;
-      try { ws.close(); } catch (e) { /* already gone */ }
+      if (timer) { clearTimeout(timer); timer = null; }
+      try { if (ws) ws.close(); } catch (e) { /* already gone */ }
       report("closed");
-    };
+    }
+    close.status = function () { return lastStatus; };
+    close.lastEventAt = function () { return lastEventAt; };
+    return close;
   }
 
   /* ---------- export ---------- */
@@ -457,8 +617,17 @@
   var api = {
     aggregatedDepth: aggregatedDepth,
     whaleTrades: whaleTrades,
+    whaleBubbles: whaleBubbles,
+    aggregateWhales: whaleBubbles,
     liquidations: liquidations,
-    lastWhaleVenue: lastWhaleVenue
+    lastWhaleVenue: lastWhaleVenue,
+    venueNames: VENUES.map(function (v) { return v.venue; }),
+    _internals: {
+      parseSymbol: parseSymbol,
+      normalizeLevels: normalizeLevels,
+      binLevels: binLevels,
+      normalizeWhales: normalizeWhales
+    }
   };
 
   global.FFT_EXCHANGES = api;

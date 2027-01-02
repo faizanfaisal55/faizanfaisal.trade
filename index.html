@@ -4,55 +4,106 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Faizan Faisal Trades — Crypto Order Flow Terminal</title>
-<meta name="description" content="Browser-based crypto trading terminal: order flow, footprint charts, volume profile, screeners and confluence tools. Three tools free without signup.">
+<meta name="description" content="Browser-based crypto trading terminal: order flow, footprint charts, volume profile, TPO, screeners and confluence tools. 17 tools, 3 free without signup, the rest free with a partner-exchange account.">
 <link rel="canonical" href="https://faizanfaisal.trade/">
 <meta property="og:title" content="Faizan Faisal Trades — Crypto Order Flow Terminal">
-<meta property="og:description" content="Order flow, levels and screeners in one browser terminal.">
+<meta property="og:description" content="Price shows the move. Order flow shows the hands behind it. 17 tools, 3 without signup.">
 <meta property="og:url" content="https://faizanfaisal.trade/">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230ea5e9'/%3E%3Cpath d='M14 44 L26 30 L34 37 L50 18' stroke='%2304121a' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#05080f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2322d3ee'/%3E%3Cpath d='M14 44 L26 30 L34 37 L50 18' stroke='%2304121a' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/styles.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"What is Faizan Faisal Trades?","acceptedAnswer":{"@type":"Answer","text":"A browser-based crypto trading terminal with 17 tools: order flow, footprint charts, volume profile, TPO, anchored VWAPs, Fibonacci levels, confluence zones, screeners, a coin report, a confluence dashboard, structured trade ideas and a position size calculator. Nothing to install."}},
+{"@type":"Question","name":"Is Faizan Faisal Trades free?","acceptedAnswer":{"@type":"Answer","text":"Yes. The Sector Screener, Confluence Dashboard and Position Size Calculator open with no signup. The other 14 tools need a free account via the partner-exchange referral and your UID. No paid plan, no card."}},
+{"@type":"Question","name":"Does it place trades or need API keys?","acceptedAnswer":{"@type":"Answer","text":"No. Every tool reads public market data only. Nothing places orders and you never enter exchange API keys, passwords or funds — only a UID at signup."}},
+{"@type":"Question","name":"Is this financial advice or a signal service?","acceptedAnswer":{"@type":"Answer","text":"No. It is educational analytics and decision support. Crypto and leveraged trading carry a high risk of loss, including loss of your entire capital."}}
+]}
+</script>
 </head>
 <body>
+<div class="topstrip"><div class="wrap">
+  <span class="topstrip-dot" aria-hidden="true"></span>
+  <span><b>17 tools</b> · <b>3 without signup</b> · live public data · $0</span>
+  <a class="topstrip-link" href="#/tool/sector-screener">Start free →</a>
+</div></div>
+
 <header class="topbar"><div class="wrap">
-  <a class="logo" href="#/"><span class="logo-mark" id="logo-mark">FFT</span><span id="brand-name">Faizan Faisal Trades</span></a>
-  <nav class="main">
-    <a href="#tools">Tools</a><a href="#how">How it works</a><a href="#partner">Partner</a><a href="#guides">Guides</a><a href="#faq">FAQ</a>
+  <a class="logo" href="#/"><span class="logo-mark" id="logo-mark">FFT</span><span class="logo-name" id="brand-name">Faizan Faisal Trades</span></a>
+  <nav class="main" id="main-nav" aria-label="Main">
+    <a href="#tools">Tools</a><a href="#order-flow">Order flow</a><a href="#how">How it works</a><a href="#partner">Partner</a><a href="#guides">Guides</a><a href="#faq">FAQ</a>
   </nav>
-  <button class="btn small" id="nav-cta" style="margin-left:auto">Enter terminal</button>
-</div></header>
+  <div class="header-actions">
+    <button class="btn ghost small" id="nav-login">Log in</button>
+    <button class="btn small" id="nav-cta">Enter terminal</button>
+    <button class="hamburger" id="nav-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-nav">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</div>
+<nav class="mobile-nav" id="mobile-nav" aria-label="Mobile" hidden>
+  <a href="#tools">Tools</a><a href="#order-flow">Order flow</a><a href="#how">How it works</a>
+  <a href="#partner">Partner</a><a href="#guides">Guides</a><a href="#faq">FAQ</a>
+  <a href="#/tool/sector-screener">Sector Screener <span class="pill free">Free · no signup</span></a>
+  <a href="#/tool/confluence-dashboard">Confluence Dashboard <span class="pill free">Free · no signup</span></a>
+  <a href="#/tool/position-size">Position Size Calculator <span class="pill free">Free · no signup</span></a>
+</nav>
+</header>
 
 <main id="view"></main>
 
 <footer><div class="wrap">
-  <div class="cols">
-    <div><b id="foot-brand" style="color:var(--text)">Faizan Faisal Trades</b>
-      <p style="margin-top:8px">Order flow, market structure and key levels in one browser terminal. Nothing to install, no API keys, no custody of funds.</p>
-      <p style="margin-top:8px" id="foot-domain">faizanfaisal.trade</p></div>
-    <div><b style="color:var(--text)">Tools</b><p class="foot-links" style="margin-top:8px" id="foot-tools"></p></div>
+  <div class="foot-grid">
+    <div class="foot-brand">
+      <a class="logo" href="#/"><span class="logo-mark" id="foot-mark">FFT</span><span id="foot-brand">Faizan Faisal Trades</span></a>
+      <p>Order flow, market structure and key levels in one browser terminal. Nothing to install, no API keys, no custody of funds.</p>
+      <p class="foot-domain" id="foot-domain">faizanfaisal.trade</p>
+    </div>
+    <div><h4>Tools</h4><nav class="foot-links" id="foot-tools" aria-label="Tools"></nav></div>
+    <div><h4>Learn</h4><nav class="foot-links" aria-label="Learn">
+      <a href="#guides">Guides</a>
+      <a href="#how">How it works</a>
+      <a href="#order-flow">Order flow</a>
+      <a href="#/tool/footprint" data-guide="footprint">Reading a footprint chart</a>
+      <a href="#/tool/volume-profile" data-guide="volume-profile">Volume profile &amp; the POC</a>
+      <a href="#/tool/tpo" data-guide="tpo">Market Profile / TPO basics</a>
+      <a href="#/tool/futures-screener" data-guide="futures-screener">Funding &amp; open interest</a>
+      <a href="#/tool/sector-screener" data-guide="sector-screener">Sector rotation</a>
+      <a href="#/tool/position-size" data-guide="position-size">Position sizing</a>
+    </nav></div>
+    <div><h4>Company &amp; risk</h4><nav class="foot-links" aria-label="Company">
+      <a href="#partner">Exchange partner</a>
+      <a href="#faq">FAQ</a>
+      <a href="#verification">How numbers are checked</a>
+      <a href="#tools">All 17 tools</a>
+    </nav>
+    <p class="foot-risk">Educational analytics only — not financial advice, not a signal service.</p></div>
   </div>
-  <p><b>Risk disclaimer:</b> This site provides educational market analytics only. It is not financial advice, not a signal service and not a recommendation to buy or sell any asset. Crypto and leveraged trading carry a high risk of loss, including loss of your entire capital. Data comes from public exchange APIs and may be delayed or inaccurate. Always do your own research.</p>
-  <p style="margin-top:10px">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span>. All tools read public market data only.<span class="version-tag">v3.0</span></p>
+  <p class="foot-disclaimer"><b>Risk disclaimer:</b> This site provides educational market analytics only. It is not financial advice, not a signal service and not a recommendation to buy or sell any asset. Crypto and leveraged trading carry a high risk of loss, including loss of your entire capital. Data comes from public exchange APIs and may be delayed or inaccurate; where a live feed is unreachable from your browser, tools show clearly-labeled demo data. Always do your own research.</p>
+  <p class="foot-base">© <span id="year"></span> <span id="foot-brand2">Faizan Faisal Trades</span> · All tools read public market data only.<span class="version-tag" id="version-tag">v4.0</span></p>
 </div></footer>
 
-<div class="modal-back" id="unlock-modal"><div class="modal">
+<div class="modal-back" id="unlock-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal">
+  <button class="modal-x" id="modal-close-x" aria-label="Close">×</button>
+  <span class="pill gated">Free account</span>
   <h3 id="modal-title">Unlock all 17 tools — free</h3>
   <p id="modal-text">Create your account with our partner exchange using the referral code, then sign up here with your email and exchange UID. We never ask for your exchange password, API keys or funds — only the UID.</p>
-  <div style="display:flex;gap:8px;margin:14px 0">
-    <button class="btn small" id="tab-signup" style="flex:1">Sign up</button>
-    <button class="btn ghost small" id="tab-login" style="flex:1">Log in</button>
+  <div class="auth-tabs" role="tablist">
+    <button class="btn small" id="tab-signup" role="tab">Sign up</button>
+    <button class="btn ghost small" id="tab-login" role="tab">Log in</button>
   </div>
-  <label>Email</label>
-  <input type="email" id="email-input" placeholder="you@example.com" autocomplete="email" style="width:100%;margin:6px 0 12px">
-  <label id="uid-label">Partner exchange UID</label>
-  <input type="text" id="uid-input" placeholder="e.g. 123456789" autocomplete="off" style="width:100%;margin:6px 0 12px">
-  <button class="btn" id="uid-submit" style="width:100%">Create account & unlock</button>
-  <button class="btn ghost" id="demo-unlock" style="width:100%;margin-top:10px">Demo unlock (test everything)</button>
-  <button class="btn ghost" id="modal-close" style="width:100%;margin-top:10px">Close</button>
-  <p class="small" id="modal-msg" style="margin-top:10px"></p>
-  <p class="small muted" style="margin-top:6px">Browser-only account: your session is stored on this device. Referral UID verification against the partner program is not active yet.</p>
+  <label for="email-input">Email</label>
+  <input type="email" id="email-input" placeholder="you@example.com" autocomplete="email">
+  <label for="uid-input" id="uid-label">Partner exchange UID</label>
+  <input type="text" id="uid-input" placeholder="e.g. 123456789" autocomplete="off">
+  <button class="btn" id="uid-submit">Create account &amp; unlock</button>
+  <button class="btn ghost" id="demo-unlock">Demo unlock (test everything)</button>
+  <button class="btn ghost" id="modal-close">Close</button>
+  <p class="small" id="modal-msg" role="status"></p>
+  <p class="small muted">Browser-only account: your session is stored on this device. Referral UID verification against the partner program is not active yet.</p>
 </div></div>
 
 <script src="assets/config.js"></script>
