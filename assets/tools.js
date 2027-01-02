@@ -2497,11 +2497,14 @@
         }));
       }
       function saveSnapshot() {
-        if (!S.lastUpdate || !memberData.size) return;
+        /* Never let a demo/stale/empty scan overwrite the last live
+           snapshot — that poisoned cached majors on the next visit. */
+        if (!S.lastUpdate || !memberData.size || S.demoShown ||
+            S.tickerStale || !liveCount || !majors.length) return;
         const members = {};
         memberData.forEach((ms, name) => { members[name] = ms; });
         secSaveCache({ v: 1, t: S.tickerStale && S.priceUpdate ? S.priceUpdate : S.lastUpdate, market: S.market,
-          demo: S.demoShown, capsLive: !!caps, totalMapped, liveCount,
+          demo: S.demoShown, source: S.source, capsLive: !!caps, totalMapped, liveCount,
           majors, members });
       }
       function paintCache(market) {
@@ -2520,7 +2523,7 @@
         S.tickerStale = false;
         S.showingCache = true;
         S.demoShown = !!snap.demo;
-        S.source = snap.demo ? "demo" : null;
+        S.source = snap.source || (snap.demo ? "demo" : null);
         buildRows();
         renderData();
         updateChips();
@@ -2554,15 +2557,22 @@
         let tick = [];
         try { tick = await tickers(mkt, !!opts.force); } catch (e) { tick = []; }
         if (!current()) { resolveFirstPaint(); return; }
-        S.demoShown = isDemo();
+        if (!tick || !tick.length) {
+          /* Fetch failed: keep cached majors/table, retry next cycle
+             instead of wiping to empty sectors under a LIVE chip. */
+          S.scanning = false;
+          S.nextRefreshAt = Date.now() + 30000;
+          updateChips(); resolveFirstPaint(); return;
+        }
+        /* Per-source flags: the global isDemo() flips on any concurrent
+           call and made majors/table/banner disagree. */
+        S.demoShown = tick.source === "demo";
         S.showingCache = false;
         S.tickerStale = !!(tick && tick.stale);
         S.priceUpdate = S.tickerStale && tick.ageMs
-          ? Date.now() - tick.ageMs : Date.now();
-        try {
-          const src = A.sources && A.sources().allTickers24;
-          S.source = src ? src.source : (S.demoShown ? "demo" : null);
-        } catch (e) { S.source = S.demoShown ? "demo" : null; }
+          ? Date.now() - tick.ageMs
+          : (tick.fetchedAt || Date.now());
+        S.source = tick.source || (S.demoShown ? "demo" : null);
         const tmap = new Map(tick.map(t => [t.symbol, t]));
         majors = ["BTC", "ETH", "BNB", "SOL", "XRP"]
           .filter(b => tmap.has(b + "USDT"))
@@ -2609,7 +2619,6 @@
         if (!current()) return;
         buildRows();
         S.scanning = false;
-        S.demoShown = isDemo();
         S.lastUpdate = Date.now();
         if (!S.tickerStale) S.priceUpdate = S.lastUpdate;
         S.nextRefreshAt = S.lastUpdate + 60000;

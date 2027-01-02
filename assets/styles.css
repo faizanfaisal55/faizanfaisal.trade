@@ -157,7 +157,7 @@ nav.main a:hover{color:var(--text);background:rgba(255,255,255,.05);text-decorat
 .hero-terrain{position:absolute;top:0;left:0;width:100%;height:min(1040px,118svh);display:block;
   pointer-events:none;opacity:0;transition:opacity 1.2s ease}
 .hero-terrain.on{opacity:1}
-.hero-shade{position:absolute;inset:0;pointer-events:none;
+.hero-shade{position:absolute;top:0;left:0;right:0;height:min(1040px,118svh);pointer-events:none;
   background:linear-gradient(180deg,rgba(5,5,7,.34) 0,rgba(5,5,7,.08) 30%,
     rgba(5,5,7,.03) 55%,rgba(5,5,7,.42) 84%,var(--bg) 100%),
     linear-gradient(90deg,rgba(5,5,7,.58),rgba(5,5,7,.16) 48%,transparent 78%)}

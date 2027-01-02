@@ -1,6 +1,6 @@
 # Faizan Faisal Trades (FFT) — Crypto Order Flow Terminal
 
-**v4.4** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
+**v4.4.1** · Domain (planned, not yet registered): **faizanfaisal.trade** ·
 Live preview: https://faizanfaisal55.github.io/faizanfaisal.trade/
 
 A static, no-build-step website: a homepage plus 17 in-browser crypto

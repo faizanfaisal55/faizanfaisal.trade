@@ -304,7 +304,7 @@
           const c = colorRamp(hv);
           const px = x * bw + (z % 2) * bw * 0.5 - bw * 0.6 + xOff * (z / rows);
           const yBase = baseY - z * bh * 0.9 + smoothY * 14;
-          const colH = hv * h * (w < 860 ? 0.36 : 0.43);
+          const colH = Math.min(hv, 1.35) * h * (w < 860 ? 0.36 : 0.43);
           const yTop = yBase - colH, dx = bw * 0.4, dy = bh * 0.5;
           const fogK = Math.min(1, Math.max(0, (rows - z) / rows));
           const shade = (f) => { /* v4.4: lighter fog so back ridge reads */

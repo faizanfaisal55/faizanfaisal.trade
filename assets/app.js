@@ -1750,7 +1750,7 @@
         bids: book.bids.slice(0, 7), asks: book.asks.slice(0, 7) };
     }
     if (id === "sector-screener") {
-      const all = A.allTickers24 ? await A.allTickers24() : [];
+      const all = A.allTickers24 ? await A.allTickers24("futures") : [];
       const by = {}; (all || []).forEach(t => { by[t.symbol] = +t.priceChangePercent; });
       const rows = (window.FFT_SECTORS || []).map(sec => {
         const vals = (sec.coins || []).map(c => by[c.s + "USDT"]).filter(isFinite)
@@ -1766,7 +1766,8 @@
       rows.slice(0, 4).concat(rows.slice(-4)).forEach(r => {
         if (!seen.has(r.name)) { seen.add(r.name); picked.push(r); }
       });
-      return { kind: "sectors", demo: !!(A.isDemo && A.isDemo()), rows: picked };
+      return { kind: "sectors", demo: all.source === "demo",
+        stale: !!all.stale, ageMs: all.ageMs || 0, rows: picked };
     }
     if (["rsi-screener", "futures-screener", "trend-screener"].includes(id)) {
       const strip = A.tickerStrip ? await A.tickerStrip(PREVIEW_MAJORS) : null;
@@ -2032,9 +2033,10 @@
           const clock = new Date().toLocaleTimeString("en-GB");
           status.textContent = d.example
             ? "Worked example · not live data"
+            : d.stale ? "Cached · " + Math.max(1, Math.round((d.ageMs || 0) / 60000)) + "m old · reconnecting"
             : d.demo ? "Simulated · live feed unreachable"
             : "Live · updated " + clock;
-          status.className = "preview-status " + (d.demo || d.example ? "sim" : "live");
+          status.className = "preview-status " + (d.demo || d.example || d.stale ? "sim" : "live");
         }
       } catch (e) {
         if (status && !cv.hidden) status.textContent = "Reconnecting…";
